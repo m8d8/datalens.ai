@@ -5,6 +5,8 @@ History Store — versioned storage of analysis artifacts.
 from __future__ import annotations
 
 import json
+import os
+import re
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -61,7 +63,7 @@ class HistoryStore:
             Path to the saved file.
         """
         # Create version directory
-        version_dir = self.base_dir / version_tag
+        version_dir = self._tag_dir(version_tag)
         version_dir.mkdir(parents=True, exist_ok=True)
 
         # Save schema JSON
@@ -83,8 +85,10 @@ class HistoryStore:
         if rows:
             import gzip
 
-            with gzip.open(rows_file, "wt", encoding="utf-8") as fh:
+            tmp_file = rows_file.with_name(rows_file.name + ".tmp")
+            with gzip.open(tmp_file, "wt", encoding="utf-8") as fh:
                 json.dump(rows, fh, ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp_file, rows_file)  # never leave a half-written file as the reference
         elif rows_file.exists():
             rows_file.unlink()  # a re-run under the same tag must not keep stale rows
 
@@ -110,7 +114,7 @@ class HistoryStore:
         Returns:
             Schema JSON dict, or None if not found.
         """
-        schema_file = self.base_dir / version_tag / "schema.json"
+        schema_file = self._tag_dir(version_tag) / "schema.json"
         if not schema_file.exists():
             return None
 
@@ -118,16 +122,41 @@ class HistoryStore:
 
     def load_rows(self, version_tag: str) -> dict[str, Any] | None:
         """Row snapshot saved with a run (``{object: {"complete", "total", "rows"}}``), or None."""
-        rows_file = self.base_dir / version_tag / "rows.json.gz"
+        rows_file = self._tag_dir(version_tag) / "rows.json.gz"
         if not rows_file.exists():
             return None
         import gzip
 
         try:
             with gzip.open(rows_file, "rt", encoding="utf-8") as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
+                data = json.load(fh)
+        except Exception:  # truncated / corrupt gzip (EOFError, zlib.error…): treat as "no stored rows"
             return None
+        return data if isinstance(data, dict) else None
+
+    def digest_salt(self) -> str:
+        """Secret used to digest PII values in stored rows. Created once per history folder, kept beside it."""
+        import secrets
+
+        salt_file = self.base_dir / ".salt"
+        if salt_file.exists():
+            value = salt_file.read_text(encoding="utf-8").strip()
+            if value:
+                return value
+        self.base_dir.mkdir(parents=True, exist_ok=True)
+        value = secrets.token_hex(16)
+        fd = os.open(salt_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(value)
+        return value
+
+    def _tag_dir(self, version_tag: str) -> Path:
+        """Folder of one run. Tags are plain names, so a tag can never point outside the history folder."""
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", str(version_tag or "")) or ".." in str(version_tag):
+            raise ValueError(
+                f"Invalid version tag {version_tag!r}: use letters, digits, '.', '_' and '-' "
+                "(starting with a letter or digit).")
+        return self.base_dir / version_tag
 
     def list_versions(self) -> list[dict[str, Any]]:
         """
@@ -217,7 +246,7 @@ class HistoryStore:
         """
         import shutil
 
-        version_dir = self.base_dir / version_tag
+        version_dir = self._tag_dir(version_tag)
         if version_dir.exists():
             shutil.rmtree(version_dir)
             return True

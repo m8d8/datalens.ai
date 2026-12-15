@@ -28,7 +28,6 @@ from datalens.profiling.decision import (
 from datalens.profiling.insights import build_insights
 from datalens.profiling.joins import analyze_joins
 from datalens.profiling.masking import (
-    fields_to_mask,
     mask_schema,
     raw_values_for_masked_fields,
     scrub,
@@ -240,13 +239,25 @@ def analyze(
         # Row snapshot for the data diff: masked here, while the PII detections are at hand.
         diff_settings = data_diff_settings(config.drift)
         row_snapshot = None
-        if scratch.diff_rows:
-            targets = fields_to_mask(pii_data) if config.mask_pii else {}
+        # Rows are stored in history, so they are only kept when PII masking is active (detection on AND
+        # masking on), unless the user opts in with drift.data_diff.store_unmasked_rows. Every detection is
+        # masked here, not only the high-confidence ones that schema examples use.
+        masking_active = bool(config.pii_detection and config.mask_pii)
+        if scratch.diff_rows and (masking_active or diff_settings.get("store_unmasked_rows")):
+            targets = ({obj: {d.field_path for d in dets} for obj, dets in (pii_data or {}).items()}
+                       if masking_active else {})
+            salt = str(diff_settings.get("_digest_salt") or "")
             row_snapshot = {
-                name: snapshot_object(d["rows"], targets.get(name, {}).keys(), complete=d["complete"],
-                                      total=d["total"])
+                name: snapshot_object(d["rows"], targets.get(name, ()), complete=d["complete"],
+                                      total=d["total"], salt=salt)
                 for name, d in scratch.diff_rows.items()
             }
+        elif scratch.diff_rows:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "Data Changes skipped: PII detection or masking is off, so stored rows would hold raw values. "
+                "Set drift.data_diff.store_unmasked_rows: true to keep them anyway.")
 
         # Generate summary
         summary_md = generate_summary(schema_json, config)

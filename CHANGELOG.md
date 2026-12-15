@@ -16,7 +16,12 @@ All notable changes to this project are listed here. The format follows
   finding per object in the drift report, and `-datalens-data-drift.json` / `-datalens-data-changes.csv` artifacts.
   Findings are `info` unless `drift.data_diff.warn_changed_pct` / `fail_changed_pct` are set. Turn off with
   `--no-data-diff`; set the key yourself with `drift.data_diff.keys`. Needs full reads of both runs (not a sample)
-  and a reference run saved by this version (history now keeps `rows.json.gz`, PII fields stored as digests).
+  and a reference run saved by this version (history now keeps `rows.json.gz`, PII fields stored as keyed digests).
+  Rows are only stored while PII detection and masking are on (override: `drift.data_diff.store_unmasked_rows`).
+  The changes CSV is safe to open in Excel (formula-looking cells get a leading `'`), and the changed-cell list is
+  capped per object (`max_changes`) while the counts stay exact.
+- `docs/MONITORING.md`: running schema and data drift daily in CI and getting alerted, with schema-drift and data-drift
+  screenshots.
 - The console now says when results come from a sample (per object: sampled of total) and how to get exact numbers:
   `--full-scan`, or a larger `--sample-size`.
 - Data Story "Content Universe" now picks up to 3 fields by their values instead of by name: text, not an id, 2–50
@@ -29,6 +34,10 @@ All notable changes to this project are listed here. The format follows
   WSL), extras, upgrade and uninstall, and fixes for common errors.
 
 ### Fixed
+- History: a truncated or corrupt `rows.json.gz` is ignored instead of failing the run, and the file is written atomically.
+  Version tags that could point outside the history folder (`../x`) are rejected.
+- Chat server: a negative `Content-Length` or a non-object JSON body no longer hangs or crashes a request thread.
+- Run manifest: a source URI containing `pass`, `secret`, `sig`, `auth`, `key`, `token` or `pwd` is no longer recorded.
 - Content Universe no longer charts lists of ids (`umpire_ids`, `team_ids`) as content.
 - CSV and Excel: empty columns that are out of line with the file's header convention are skipped: a blank header, or
   a generated name (`col_6`, `Column1`, `Unnamed: 3`) in a file whose other headers are real names. If most headers are

@@ -114,3 +114,72 @@ def test_history_round_trips_rows_and_drops_stale(tmp_path):
     store.save("v1", {"objects": []})
     assert store.load_rows("v1") is None
     assert store.load_rows("nope") is None
+
+
+# ── hardening ────────────────────────────────────────────────────────────────
+
+def test_csv_cells_cannot_run_as_formulas():
+    rows = [{"id": i, "v": "x"} for i in range(30)]
+    cur = [dict(r) for r in rows]
+    cur[3]["v"] = '=HYPERLINK("http://example.com")'
+    cur[4]["v"] = "@SUM(A1)"
+    out = build_data_drift({"s": _snap(cur)}, {"s": _snap(rows)}, data_diff_settings({}))
+    table = changes_csv_rows(out)
+    cells = [c for r in table[1:] for c in r]
+    assert not any(isinstance(c, str) and c[:1] in "=+-@" for c in cells)
+    assert "'=HYPERLINK(\"http://example.com\")" in cells and "'@SUM(A1)" in cells
+
+
+def test_duplicate_key_is_not_reported_as_added_or_removed():
+    ref = [{"id": i, "v": "a"} for i in range(200)]
+    cur = [dict(r) for r in ref] + [{"id": 5, "v": "dup"}]  # id 5 repeats only in the current run
+    obj = build_data_drift({"s": _snap(cur)}, {"s": _snap(ref)}, data_diff_settings({}))["objects"][0]
+    assert obj["added"] == 0 and obj["removed"] == 0 and obj["duplicate_keys"] == 1
+
+
+def test_pii_digest_is_salted_and_stable():
+    a = flatten_row({"email": "a@b.com"}, masked=["email"], salt="s1")["email"]
+    assert a == flatten_row({"email": "a@b.com"}, masked=["email"], salt="s1")["email"]
+    assert a != flatten_row({"email": "a@b.com"}, masked=["email"], salt="s2")["email"]
+    assert a.startswith("pii:") and "a@b.com" not in a
+
+
+def test_changes_list_is_capped_but_counts_are_exact():
+    ref = [{"id": i, "v": "a", "w": "a"} for i in range(40)]
+    cur = [{"id": i, "v": "b", "w": "b"} for i in range(40)]
+    obj = build_data_drift({"s": _snap(cur)}, {"s": _snap(ref)}, data_diff_settings({"data_diff": {"max_changes": 10}}))["objects"][0]
+    assert obj["changed_cells"] == 80 and len(obj["changes"]) == 10 and obj["changes_truncated"]
+
+
+def test_corrupt_rows_file_is_treated_as_missing(tmp_path):
+    store = HistoryStore(tmp_path / "h")
+    store.save("v1", {"objects": []}, rows={"s": _snap(_orders(5))})
+    f = tmp_path / "h" / "v1" / "rows.json.gz"
+    f.write_bytes(f.read_bytes()[:20])  # truncated, as after a crash
+    assert store.load_rows("v1") is None
+
+
+def test_version_tag_cannot_leave_the_history_folder(tmp_path):
+    import pytest
+
+    store = HistoryStore(tmp_path / "h")
+    for bad in ("../x", "a/b", "..", ".hidden", ""):
+        with pytest.raises(ValueError):
+            store.save(bad, {"objects": []})
+        with pytest.raises(ValueError):
+            store.load(bad)
+    store.save("v1.0__20260101", {"objects": []})  # normal tags still work
+
+
+def test_rows_are_not_stored_when_pii_masking_is_off():
+    from datalens import analyze
+    from datalens.config import Config
+
+    src = {"source": "file", "path": "test_data/orders_sample.jsonl"}
+    off = analyze(src, Config(sample_size=0, pii_detection=False))
+    assert off.row_snapshot is None
+    on = analyze(src, Config(sample_size=0))
+    assert on.row_snapshot is not None
+    opted = analyze(src, Config(sample_size=0, pii_detection=False,
+                                drift={"data_diff": {"store_unmasked_rows": True}}))
+    assert opted.row_snapshot is not None

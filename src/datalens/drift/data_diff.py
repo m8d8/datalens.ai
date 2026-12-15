@@ -17,7 +17,7 @@ Settings (``drift.data_diff`` in the config, all optional)::
     enabled: true            # on by default; --no-data-diff turns it off
     keys: {orders: order_id, order_lines: ["order_id", "line_no"]}
     max_rows: 100000         # rows kept per object; bigger objects are skipped
-    max_changes: 50000       # changed cells listed in the JSON artifact
+    max_changes: 50000       # changed cells listed per object (JSON and CSV); counts stay exact
     warn_changed_pct: null   # % of matched rows changed → warn (default: info only)
     fail_changed_pct: null   # % of matched rows changed → fail
     ignore_fields: []        # field names/paths never compared (e.g. a load timestamp)
@@ -43,6 +43,9 @@ DEFAULTS: dict[str, Any] = {
     "ignore_fields": [],
 }
 
+_KEY_SEP = "\x1f"
+"""Joins the parts of a composite key; shown as " | " in output."""
+
 KEY_MIN_COVERAGE = 0.98
 KEY_MIN_UNIQUENESS = 0.98
 KEY_MIN_OVERLAP = 0.30
@@ -62,8 +65,6 @@ def data_diff_settings(drift_cfg: dict[str, Any] | None) -> dict[str, Any]:
 def _flatten(value: Any, prefix: str, out: dict[str, Any]) -> None:
     if isinstance(value, dict):
         for k, v in value.items():
-            if k == "_id" and not prefix:
-                continue
             _flatten(v, f"{prefix}.{k}" if prefix else str(k), out)
     elif isinstance(value, (list, tuple)):
         out[prefix] = json.dumps(value, default=str, sort_keys=True, ensure_ascii=False) if value else None
@@ -79,13 +80,15 @@ def _json_safe(value: Any) -> Any:
     return str(value)  # dates, decimals, bytes…
 
 
-def flatten_row(record: dict[str, Any], masked: Iterable[str] = ()) -> dict[str, Any]:
+def flatten_row(record: dict[str, Any], masked: Iterable[str] = (), salt: str = "") -> dict[str, Any]:
     """
     A record as ``{dotted path: scalar}``. Lists become JSON text. Fields in ``masked``
     (PII) are replaced by a short digest: changes stay detectable, values never leave
-    the process.
+    the process. Digests are HMAC-SHA256 with a per-history-store secret (``salt``), so they cannot be
+    reversed by hashing guesses and do not match digests from another store.
     """
     import hashlib
+    import hmac
 
     flat: dict[str, Any] = {}
     _flatten(record, "", flat)
@@ -95,14 +98,16 @@ def flatten_row(record: dict[str, Any], masked: Iterable[str] = ()) -> dict[str,
         value = _json_safe(value)
         if value is not None and masked_paths and any(
                 path == m or m.startswith(path + "[]") for m in masked_paths):
-            value = "pii:" + hashlib.sha1(str(value).encode("utf-8")).hexdigest()[:10]
+            value = "pii:" + hmac.new(salt.encode("utf-8"), str(value).encode("utf-8"),
+                                      hashlib.sha256).hexdigest()[:12]
         row[path] = value
     return row
 
 
-def snapshot_object(rows: list[dict[str, Any]], masked: Iterable[str], *, complete: bool, total: int) -> dict[str, Any]:
+def snapshot_object(rows: list[dict[str, Any]], masked: Iterable[str], *, complete: bool, total: int,
+                    salt: str = "") -> dict[str, Any]:
     """What history stores for one object: flattened (masked) rows plus whether it is every row."""
-    return {"complete": bool(complete), "total": total, "rows": [flatten_row(r, masked) for r in rows]}
+    return {"complete": bool(complete), "total": total, "rows": [flatten_row(r, masked, salt) for r in rows]}
 
 
 # ── value comparison ────────────────────────────────────────────────────────
@@ -198,8 +203,8 @@ def detect_key(cur: list[dict[str, Any]], ref: list[dict[str, Any]], columns: li
 
 # ── diff ────────────────────────────────────────────────────────────────────
 
-def _index(rows: list[dict[str, Any]], key: tuple[str, ...]) -> tuple[dict[str, dict[str, Any]], int, int]:
-    """key text → row, rows without a full key, and rows dropped for sharing a key."""
+def _index(rows: list[dict[str, Any]], key: tuple[str, ...]) -> tuple[dict[str, dict[str, Any]], int, set[str]]:
+    """key text → row, rows without a full key, and the keys that repeat (dropped from the index)."""
     seen: dict[str, dict[str, Any]] = {}
     dupes: set[str] = set()
     missing = 0
@@ -208,13 +213,13 @@ def _index(rows: list[dict[str, Any]], key: tuple[str, ...]) -> tuple[dict[str, 
         if not all(parts):
             missing += 1
             continue
-        k = " | ".join(parts)
+        k = _KEY_SEP.join(parts)
         if k in seen:
             dupes.add(k)
         seen[k] = r
     for k in dupes:
         del seen[k]
-    return seen, missing, len(dupes)
+    return seen, missing, dupes
 
 
 def diff_object(
@@ -227,10 +232,11 @@ def diff_object(
     cur, ref = cur_snap.get("rows") or [], ref_snap.get("rows") or []
     base: dict[str, Any] = {"object": name, "rows_ref": len(ref), "rows_cur": len(cur)}
     if not (cur_snap.get("complete") and ref_snap.get("complete")):
+        limit = int(settings.get("max_rows") or DEFAULTS["max_rows"])
         return {**base, "status": "partial",
-                "note": f"Only a sample of `{name}` was read in this or the reference run, so rows cannot be "
-                        f"matched one-to-one. Re-run both with a full scan (`--sample-size 0`) or a sample size "
-                        f"at least as large as the object."}
+                "note": f"`{name}` was not read in full in this or the reference run (sampled, or more than "
+                        f"{limit:,} rows), so rows cannot be matched one-to-one. Use `--sample-size 0`, and raise "
+                        f"`drift.data_diff.max_rows` if it has more rows than that and memory allows."}
     if not cur or not ref:
         return {**base, "status": "empty", "note": f"`{name}` has no rows in one of the runs."}
 
@@ -257,12 +263,15 @@ def diff_object(
 
     cur_ix, cur_missing, cur_dupes = _index(cur, key)
     ref_ix, ref_missing, ref_dupes = _index(ref, key)
-    added = sorted(set(cur_ix) - set(ref_ix))
-    removed = sorted(set(ref_ix) - set(cur_ix))
-    matched = sorted(set(cur_ix) & set(ref_ix))
+    unreliable = cur_dupes | ref_dupes  # a key repeated in either run cannot be matched one-to-one
+    added = sorted(set(cur_ix) - set(ref_ix) - unreliable)
+    removed = sorted(set(ref_ix) - set(cur_ix) - unreliable)
+    matched = sorted((set(cur_ix) & set(ref_ix)) - unreliable)
     compare_cols = [c for c in shared if c not in key]
 
+    cap = int(settings.get("max_changes") or DEFAULTS["max_changes"])
     changes: list[dict[str, Any]] = []
+    changed_cells = 0
     by_field: dict[str, Counter] = {}
     changed_rows = 0
     for k in matched:
@@ -283,7 +292,10 @@ def diff_object(
             else:
                 kind = "changed"
             by_field.setdefault(col, Counter())[kind] += 1
-            changes.append({"key": k, "field": col, "kind": kind, "old": _display(old), "new": _display(new)})
+            changed_cells += 1
+            if len(changes) < cap:  # counts stay exact; the list is capped so memory stays bounded
+                changes.append({"key": k.replace(_KEY_SEP, " | "), "field": col, "kind": kind,
+                                "old": _display(old), "new": _display(new)})
         changed_rows += row_changed
 
     fields = sorted(
@@ -301,11 +313,12 @@ def diff_object(
         "changed_rows": changed_rows,
         "unchanged_rows": len(matched) - changed_rows,
         "changed_pct": round(changed_rows / len(matched) * 100, 2) if matched else 0.0,
-        "changed_cells": len(changes),
+        "changed_cells": changed_cells,
+        "changes_truncated": changed_cells > len(changes),
         "by_field": fields,
-        "added_keys": added,
-        "removed_keys": removed,
-        "duplicate_keys": cur_dupes + ref_dupes,
+        "added_keys": [k.replace(_KEY_SEP, " | ") for k in added],
+        "removed_keys": [k.replace(_KEY_SEP, " | ") for k in removed],
+        "duplicate_keys": len(unreliable),
         "rows_without_key": cur_missing + ref_missing,
         "fields_compared": len(compare_cols),
         "changes": changes,
@@ -391,8 +404,20 @@ def finding_for(obj: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def _csv_safe(value: Any) -> Any:
+    """Stop spreadsheets from running a cell as a formula (=, +, -, @, tab, CR at the start)."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 def changes_csv_rows(data_drift: dict[str, Any]) -> list[list[str]]:
-    """Flat table of every change (header first) for the CSV artifact."""
+    """Flat table of the listed changes (header first) for the CSV artifact. Cells are formula-safe."""
+    rows = _changes_csv_raw(data_drift)
+    return [rows[0]] + [[_csv_safe(c) for c in r] for r in rows[1:]]
+
+
+def _changes_csv_raw(data_drift: dict[str, Any]) -> list[list[str]]:
     rows = [["object", "key_field", "key", "change", "field", "before", "after"]]
     for o in data_drift.get("objects", []):
         if o.get("status") != "ok":

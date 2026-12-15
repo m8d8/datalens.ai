@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -697,6 +698,8 @@ def analyze_cmd(
 
         store_dir = Path(history_dir) if history_dir else Path(out_dir) / ".history"
         history_store = HistoryStore(store_dir)
+        config.drift = {**config.drift, "data_diff": {**(config.drift.get("data_diff") or {}),
+                                                       "_digest_salt": history_store.digest_salt()}}
 
         # Resolve the drift reference (previous run, fixed baseline, or rolling window).
         drift_mode = _resolve_drift_mode(compare_to, detect_drift, config.drift)
@@ -950,7 +953,7 @@ def _safe_source_spec(spec: dict[str, Any]) -> dict[str, Any]:
             "project", "dataset", "location", "max_bytes_billed"}
     out = {k: v for k, v in spec.items() if k in keep}
     uri = spec.get("uri")
-    if isinstance(uri, str) and "@" not in uri and "token" not in uri.lower() and "key=" not in uri.lower():
+    if isinstance(uri, str) and "@" not in uri and not re.search(r"pass|secret|sig|auth|key|token|pwd", uri.lower()):
         out["uri"] = uri
     if isinstance(out.get("path"), str):
         out["path"] = str(Path(out["path"]).resolve())

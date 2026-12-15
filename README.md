@@ -156,6 +156,14 @@ Along the way it also finds real issues in the source: `season` is an integer fo
 
 ![Drift report: every finding with the rule that fired](https://raw.githubusercontent.com/m8d8/datalens.ai/main/docs/images/drift-day-over-day.png)
 
+**Schema drift** (shape, volume, coverage, values) and **data drift** (the same rows, different values) come from the same command:
+
+![Schema drift: fields removed, retyped and renamed, coverage and volume moves](https://raw.githubusercontent.com/m8d8/datalens.ai/main/docs/images/schema-drift.png)
+
+![Data drift: rows matched on an identifier, every changed value listed before and after](https://raw.githubusercontent.com/m8d8/datalens.ai/main/docs/images/data-drift.png)
+
+Run it daily in CI and get alerted: **[Monitoring guide](https://github.com/m8d8/datalens.ai/blob/main/docs/MONITORING.md)**.
+
 ---
 
 ## It learns what normal looks like
@@ -397,6 +405,8 @@ Reproduce every run and screenshot in this README: `AI=claude bash examples/demo
 | 📘 [Quick Start](https://github.com/m8d8/datalens.ai/blob/main/docs/QUICKSTART.md) | First report in under 5 minutes. |
 | 🛠️ [Usage Guide](https://github.com/m8d8/datalens.ai/blob/main/docs/USAGE.md) | Every flag and command, drift modes and rules, BYOS, CI/CD, chat, library use. |
 | 📊 [Report Guide](https://github.com/m8d8/datalens.ai/blob/main/docs/REPORT_GUIDE.md) | Every tab and how to act on it. |
+| ↳ 👥 [Persona views](https://github.com/m8d8/datalens.ai/blob/main/docs/persona-views.md) | The Business and Technical views: which tabs each shows. |
+| 🚨 [Monitoring](https://github.com/m8d8/datalens.ai/blob/main/docs/MONITORING.md) | Daily schema and data drift in CI: gates, alerts, history, what to do when it fires. |
 | 🧮 [Metrics](https://github.com/m8d8/datalens.ai/blob/main/docs/METRICS.md) | Every score and check: what, when, and the exact formula. |
 | 🤖 [AI Providers](https://github.com/m8d8/datalens.ai/blob/main/docs/AI_PROVIDERS.md) | Claude / Copilot / Cursor logins, Anthropic and OpenAI keys. |
 | 🤝 [Contributing](https://github.com/m8d8/datalens.ai/blob/main/CONTRIBUTING.md) | Add a connector via the `Connector` interface. |

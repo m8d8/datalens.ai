@@ -205,6 +205,9 @@ credentials as CI secrets through environment variables used by `${VAR}` in conn
 Actions workflow is in [scenario 08](https://github.com/m8d8/datalens.ai/blob/main/examples/scenarios/08-ci-gate/README.md).
 To gate on an existing run without re-reading the data, use `datalens scores <run_dir> --min-score …`.
 
+For a daily setup with schema **and** data drift, alerts and a rollout plan, see the
+[Monitoring guide](MONITORING.md).
+
 ### Can it notify me?
 Yes. `--notify slack:<webhook-url>`, `--notify webhook:<url>` or `--notify file:alerts.jsonl` (repeatable) send
 the outcome and each breach, using the rule's message.

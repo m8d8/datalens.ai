@@ -10,83 +10,91 @@ There are **two views**: **Business** and **Technical** (the default). They diff
 
 | Feature | 🧑‍💼 Business | 🛠️ Technical (default) |
 |---------|-------------|------------------------|
-| **Target audience** | Product managers, executives, compliance, content producers | Data analysts, BI developers, data engineers |
-| **Focus** | What does this data mean for the business? | What patterns, quality issues, and structure exist? |
+| **Target audience** | Product managers, executives, compliance, data owners | Data analysts, BI developers, data engineers |
+| **Focus** | Can I trust it, what changed, what should we do? | Where exactly is it broken, and how does it connect? |
 | **Language** | Plain English, business metrics | Full technical detail (coverage %, distinct counts, raw values) |
-| **Hidden tabs** | Field Explorer, Type Warnings | None |
+| **Chapters shown** | Verdict · Shape · Health | Verdict · Shape · Health · Structure · Fingerprint |
+| **Tabs hidden** | Coverage, Type Warnings, Field Explorer, Relationships, Cross-Object, Distributions, Patterns | None |
 
 ---
 
 ## 🧑‍💼 Business
 
-**Who it's for:** Product managers, business analysts, executives, compliance officers, content producers.
+**Who it's for:** Product managers, business analysts, executives, compliance officers, data owners.
 
 **What they see:**
-- ✅ **Overview** — Executive summary: health verdict, score, risk level, top actions
-- ✅ **Insights** — Data story (plain English), SWOT, recommendations
-- ✅ **Data Quality** — DQI grade and quality-dimension summary
-- ✅ **PII Detection** — High-risk fields, compliance concerns
-- ✅ **Coverage** — Heat map of which fields are populated
-- ✅ **Relationships / Cross-Object** — ER diagram, keys, join candidates
-- ✅ **Distributions / Patterns** — Value distributions, detected patterns
-- ✅ **Trends & Drift** — Schema changes over time
+- ✅ **Overview**: health verdict, score, risk level, top 3 things to fix
+- ✅ **Action Plan**: prioritised actions, filterable by severity and source (drift, expected schema, integrity, privacy, quality), exportable
+- ✅ **AI Review** *(only when `--ai` was used)*
+- ✅ **How scores work**: step-by-step health score, DQI by object and dimension, glossary
+- ✅ **Insights**: data story, Content Universe, SWOT, recommendations
+- ✅ **Data Quality**: DQI grade and the seven quality dimensions per object
+- ✅ **Trends & Drift**: schema drift, coverage and value shifts, **Data Changes** (changed values on the same rows), rules in effect, timeline
+- ✅ **Expected Schema** *(only when `--schema` was used)*: conformance to your contract
+- ✅ **PII Detection**: high-risk fields and compliance concerns
 
-**What's hidden:**
-- ❌ **Field Explorer** — field-level detail (types, cardinality, null counts)
-- ❌ **Type Warnings** — multi-type field warnings (a developer concern)
+**What's hidden:** the detail tabs that mostly help someone building pipelines: Coverage heat map, Type Warnings, Field Explorer, Relationships, Cross-Object, Distributions and Patterns. The **Structure** and **Fingerprint** chapters disappear with them.
 
-**Language adaptations:**
-- Cover subtitle: *"Analysis of your data structure, quality, and relationships"*
+**Language adaptations:** cover subtitle *"Analysis of your data structure, quality, and relationships"*.
 
 ---
 
 ## 🛠️ Technical (default)
 
-**Who it's for:** Data analysts, BI developers, analytics engineers, data scientists, data engineers, ETL/schema developers.
+**Who it's for:** Data analysts, BI developers, analytics engineers, data scientists, data engineers.
 
-**What they see:**
-- ✅ **Everything the Business view shows**, plus:
-- ✅ **Field Explorer** — full field inventory (coverage %, null/empty %, types, cardinality)
-- ✅ **Type Warnings** — multi-type fields that may cause parsing issues
+**What they see:** everything in the Business view, plus:
+- ✅ **Coverage**: heat map of which fields are populated
+- ✅ **Type Warnings**: multi-type fields that may break parsing
+- ✅ **Field Explorer**: every field with coverage, null/empty %, types, cardinality, examples (CSV export)
+- ✅ **Relationships** and **Cross-Object**: keys, foreign keys, orphans, join candidates
+- ✅ **Distributions** and **Patterns**: value distributions and detected value shapes
 
-**Language adaptations:**
-- Cover subtitle: *"Profiling N collections with N fields across N sampled records"*
-- Technical metrics shown (coverage percentages, distinct counts, raw values)
+**Language adaptations:** cover subtitle *"Profiling N collections with N fields across N sampled records"*, with technical metrics shown.
 
 This is the **default** view.
 
 ---
 
-## Tab Visibility Matrix
+## Tab visibility matrix
 
-| Tab | Business | Technical |
-|-----|:--------:|:---------:|
-| Overview | ✅ | ✅ |
-| Insights | ✅ | ✅ |
-| Coverage | ✅ | ✅ |
-| Data Quality | ✅ | ✅ |
-| PII Detection | ✅ | ✅ |
-| **Field Explorer** | ❌ | ✅ |
-| **Type Warnings** | ❌ | ✅ |
-| Relationships | ✅ | ✅ |
-| Cross-Object | ✅ | ✅ |
-| Distributions | ✅ | ✅ |
-| Patterns | ✅ | ✅ |
-| Trends & Drift | ✅ | ✅ |
+| Chapter | Tab | Business | Technical |
+|---|---|:--:|:--:|
+| **Verdict** | Overview | ✅ | ✅ |
+| | Action Plan | ✅ | ✅ |
+| | AI Review *(with `--ai`)* | ✅ | ✅ |
+| | How scores work | ✅ | ✅ |
+| **Shape** | Insights | ✅ | ✅ |
+| | Coverage | ❌ | ✅ |
+| **Health** | Data Quality | ✅ | ✅ |
+| | Trends & Drift (incl. Data Changes) | ✅ | ✅ |
+| | Expected Schema *(with `--schema`)* | ✅ | ✅ |
+| | PII Detection | ✅ | ✅ |
+| | Type Warnings | ❌ | ✅ |
+| **Structure** | Field Explorer | ❌ | ✅ |
+| | Relationships | ❌ | ✅ |
+| | Cross-Object | ❌ | ✅ |
+| **Fingerprint** | Distributions | ❌ | ✅ |
+| | Patterns | ❌ | ✅ |
+
+Some tabs only exist when their data does: Data Quality, Relationships, PII Detection, Expected Schema and AI Review
+are left out of the report when there is nothing to show.
 
 ---
 
-## Chapter Organization
+## Chapters
 
-Tabs are grouped into 5 narrative chapters (independent of the persona view):
+Tabs are grouped into 5 chapters, each answering one question (independent of the persona view):
 
-| Chapter | Icon | Tabs | Purpose |
-|---------|------|------|---------|
-| **Verdict** | 📊 | Overview | Executive summary, health score, actions |
-| **Shape** | 💡 | Insights, Coverage | What the data looks like, content mix |
-| **Health** | ✅ | Data Quality, PII, Type Warnings | Where it's broken or risky |
-| **Structure** | 🔗 | Field Explorer, Relationships, Cross-Object | How data connects, keys |
-| **Fingerprint** | 🔬 | Distributions, Patterns, Trends | Domain patterns, drift |
+| Chapter | Question | Tabs |
+|---------|----------|------|
+| **Verdict** 📊 | What's the state of the data, and what should I do? | Overview, Action Plan, AI Review, How scores work |
+| **Health** ✅ | Can I trust it? Quality, change, contract, privacy | Data Quality, Trends & Drift, Expected Schema, PII Detection, Type Warnings |
+| **Shape** 💡 | What's in it? | Insights, Coverage |
+| **Structure** 🔗 | How do objects and fields connect? | Field Explorer, Relationships, Cross-Object |
+| **Fingerprint** 🔬 | What do the values look like? | Distributions, Patterns |
+
+Drift lives under **Health → Trends & Drift** for both audiences. See the [Monitoring guide](MONITORING.md) for using it daily.
 
 ---
 
