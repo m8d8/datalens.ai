@@ -24,7 +24,7 @@ LICENSE_PROVIDERS = frozenset({"cursor", "cursor_login", "copilot", "copilot_log
 API_KEY_PROVIDERS = frozenset({"anthropic", "openai", "cursor"})  # cursor also supports license
 
 
-def get_ai_provider(config: "Config") -> AIProvider:
+def get_ai_provider(config: Config) -> AIProvider:
     """
     Get the appropriate AI provider based on configuration.
 
@@ -62,7 +62,7 @@ def get_ai_provider(config: "Config") -> AIProvider:
     return NoOpProvider(config)
 
 
-def is_ai_available(config: "Config") -> bool:
+def is_ai_available(config: Config) -> bool:
     """
     Check if any AI provider is available.
 
@@ -76,7 +76,7 @@ def is_ai_available(config: "Config") -> bool:
     return provider.name != "noop" and provider.is_available()
 
 
-def _auto_detect_provider(config: "Config") -> AIProvider | None:
+def _auto_detect_provider(config: Config) -> AIProvider | None:
     """
     Auto-detect available AI providers.
 
@@ -113,21 +113,21 @@ def _auto_detect_provider(config: "Config") -> AIProvider | None:
     return None
 
 
-def _has_anthropic_key(config: "Config") -> bool:
+def _has_anthropic_key(config: Config) -> bool:
     return bool(
         os.environ.get("ANTHROPIC_API_KEY")
         or config.secrets.get("anthropic", {}).get("api_key")
     )
 
 
-def _has_openai_key(config: "Config") -> bool:
+def _has_openai_key(config: Config) -> bool:
     return bool(
         os.environ.get("OPENAI_API_KEY")
         or config.secrets.get("openai", {}).get("api_key")
     )
 
 
-def _get_anthropic_provider(config: "Config") -> AIProvider:
+def _get_anthropic_provider(config: Config) -> AIProvider:
     try:
         from datalens.ai.providers.anthropic import AnthropicProvider
         return AnthropicProvider(config)
@@ -135,7 +135,7 @@ def _get_anthropic_provider(config: "Config") -> AIProvider:
         return NoOpProvider(config)
 
 
-def _get_openai_provider(config: "Config") -> AIProvider:
+def _get_openai_provider(config: Config) -> AIProvider:
     try:
         from datalens.ai.providers.openai import OpenAIProvider
         return OpenAIProvider(config)
@@ -143,7 +143,7 @@ def _get_openai_provider(config: "Config") -> AIProvider:
         return NoOpProvider(config)
 
 
-def _get_cursor_provider(config: "Config") -> AIProvider:
+def _get_cursor_provider(config: Config) -> AIProvider:
     try:
         from datalens.ai.providers.cursor_login import CursorLoginProvider
         return CursorLoginProvider(config)
@@ -151,7 +151,7 @@ def _get_cursor_provider(config: "Config") -> AIProvider:
         return NoOpProvider(config)
 
 
-def _get_copilot_provider(config: "Config") -> AIProvider:
+def _get_copilot_provider(config: Config) -> AIProvider:
     try:
         from datalens.ai.providers.copilot_login import CopilotLoginProvider
         return CopilotLoginProvider(config)
@@ -159,7 +159,7 @@ def _get_copilot_provider(config: "Config") -> AIProvider:
         return NoOpProvider(config)
 
 
-def _get_claude_login_provider(config: "Config") -> AIProvider:
+def _get_claude_login_provider(config: Config) -> AIProvider:
     try:
         from datalens.ai.providers.claude_login import ClaudeLoginProvider
         return ClaudeLoginProvider(config)

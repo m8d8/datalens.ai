@@ -279,6 +279,39 @@ ignored; PSI must exceed 3× its sampling-noise floor; objects with fewer than `
 on coverage/categories/distributions; identifier, foreign-key and date fields aren't judged on value mix (new
 ids every day are growth, not drift); a sparse field that's merely absent today ("~0.1 rows expected") is info.
 
+### Data changes — same rows, different values
+
+Aggregate drift can't see a single edited cell. With drift on, datalens also matches the rows of the two runs on an
+identifier field and lists every changed value (**Trends & Drift → Data Changes**, `-datalens-data-changes.csv`,
+`-datalens-data-drift.json`). Rows are matched on that field, not line number, so inserted or re-ordered lines don't
+count as changes.
+
+- The key is detected per object: filled and unique on nearly every row, with the same values in both runs; names like
+  `id`, `number`, `code`, `key` win ties. Override it, or ignore noisy fields:
+  ```yaml
+  drift:
+    data_diff:
+      keys: {orders: order_id}   # or a list for a composite key
+      ignore_fields: [loaded_at]
+      warn_changed_pct: 25                  # % of matched rows changed; default: report only (info)
+      fail_changed_pct: 60
+      max_rows: 100000                      # rows kept per object; bigger objects are skipped with a note
+      max_changes: 50000                    # changed cells listed per object (JSON and CSV); counts stay exact
+  ```
+- Needs every row of both runs (objects that were sampled, or have more than `max_rows` rows, are skipped with a note:
+  use `--sample-size 0`) and a reference run saved by this version. Re-run the baseline once if it predates this feature.
+- A key that repeats in either run can't be matched one-to-one: those rows are left out of the comparison and
+  counted as `duplicate_keys`.
+- **What is stored.** Each run keeps its rows in `<history>/<tag>/rows.json.gz`. Every field detected as PII is stored
+  as a keyed digest (HMAC-SHA256 with a random secret in `<history>/.salt`), so a change shows as
+  `pii:ab12…` → `pii:cd34…`, never the value, and the digests can't be reversed by guessing values. Everything else
+  is stored as-is, so **treat the history folder as sensitive data** (don't publish it; encrypt it if you cache it).
+- Rows are only stored while PII detection **and** masking are on. With `--no-pii-detection` or masking off, Data
+  Changes is skipped with a warning, because the stored rows would hold raw values. Opt in with
+  `drift.data_diff.store_unmasked_rows: true`.
+- The changes CSV is safe to open in Excel or Sheets: cells that start with `=`, `+`, `-` or `@` get a leading `'`.
+- `--no-data-diff` turns it off. Monitoring this daily: [Monitoring guide](MONITORING.md).
+
 ### Drift rules — thresholds per dataset, object and field
 
 Put rules in the app config (`-c`), the connection config (`drift:` section) or a file passed with

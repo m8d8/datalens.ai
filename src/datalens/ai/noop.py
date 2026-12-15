@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from datalens.ai.base import AIProvider
 
 if TYPE_CHECKING:
-    from datalens.config import Config
+    pass
 
 
 class NoOpProvider(AIProvider):

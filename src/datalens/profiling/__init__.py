@@ -13,12 +13,12 @@ Modules:
 - relationships: Field relationship detection
 """
 
-from datalens.profiling.sampler import profile_source
-from datalens.profiling.types import infer_type, is_empty_value
-from datalens.profiling.pii import detect_pii_in_schema, get_pii_summary, PIIType
+from datalens.profiling.pii import PIIType, detect_pii_in_schema, get_pii_summary
 from datalens.profiling.quality import compute_schema_quality, get_quality_grade
-from datalens.profiling.statistics import compute_statistics_summary
 from datalens.profiling.relationships import analyze_relationships
+from datalens.profiling.sampler import profile_source
+from datalens.profiling.statistics import compute_statistics_summary
+from datalens.profiling.types import infer_type, is_empty_value
 
 __all__ = [
     # Core profiling

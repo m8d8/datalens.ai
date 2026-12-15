@@ -143,10 +143,10 @@ def _drift_actions(report: dict[str, Any] | None) -> list[dict[str, Any]]:
             continue
         obj, path, kind = f.get("object") or "", f.get("field") or "", f["kind"]
         target = f"{obj}.{path}" if path else obj or "dataset"
-        base = dict(severity=sev, category="Drift", source="drift", fields=[target] if obj else [],
-                    family=_FAMILY.get(("drift", kind)),
-                    why=f["message"] + f" (rule: {f['rule'].get('threshold')}, scope {f['rule'].get('scope')})",
-                    evidence={k: f.get(k) for k in ("old", "new", "delta_pct", "z", "band") if f.get(k) is not None})
+        base = {"severity": sev, "category": "Drift", "source": "drift", "fields": [target] if obj else [],
+                    "family": _FAMILY.get(("drift", kind)),
+                    "why": f["message"] + f" (rule: {f['rule'].get('threshold')}, scope {f['rule'].get('scope')})",
+                    "evidence": {k: f.get(k) for k in ("old", "new", "delta_pct", "z", "band") if f.get(k) is not None}}
         pct = abs(f.get("delta_pct") or 0)
         if kind == "row_count":
             out.append(_action(**base, title=f"Check the `{obj}` load — volume moved {f.get('delta_pct', 0):+.0f}% vs {ref}",

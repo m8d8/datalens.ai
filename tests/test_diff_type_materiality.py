@@ -6,13 +6,13 @@ from datalens.history.diff import compare_schemas
 
 
 def _schema(types_a: dict, types_b: dict, sampled: int = 10000) -> dict:
-    """One object 'episodes_vod' with one field 'series.id' having the given type dicts."""
+    """One object 'orders' with one field 'customer.id' having the given type dicts."""
     return {
         "objects": [{
-            "object": "episodes_vod",
+            "object": "orders",
             "sampled": sampled,
             "fields": [{
-                "path": "metadata.attributes.series.id",
+                "path": "attributes.customer.id",
                 "presence_count": sum(types_a.values()) or sampled,
                 "null_empty_count": 0,
                 "types": types_a if types_a else types_b,
@@ -36,7 +36,7 @@ def test_material_shape_change_is_still_drift():
     diff = compare_schemas(old, new)
     assert len(diff.type_changes) == 1
     change = diff.type_changes[0]
-    assert change["field"] == "metadata.attributes.series.id"
+    assert change["field"] == "attributes.customer.id"
     assert set(change["old_types"]) == {"numeric_id"}
     assert set(change["new_types"]) == {"numeric_id", "uuid"}
 

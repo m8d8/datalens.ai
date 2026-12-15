@@ -32,7 +32,8 @@ import datetime as dt
 import decimal
 import math
 import os
-from typing import TYPE_CHECKING, Any, Iterator
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, Any
 
 from datalens.connectors.base import Connector, ObjectRef, Record
 
@@ -72,7 +73,7 @@ def _ident(name: str) -> str:
 class BigQueryConnector(Connector):
     """Read-only connector for Google BigQuery."""
 
-    def __init__(self, source_spec: dict[str, Any], config: "Config") -> None:
+    def __init__(self, source_spec: dict[str, Any], config: Config) -> None:
         super().__init__(source_spec, config)
         self._client: Any = None
         self._bq: Any = None

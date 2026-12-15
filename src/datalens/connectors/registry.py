@@ -22,7 +22,7 @@ def register_connector(source_type: str, connector_class: type[Connector]) -> No
     _CONNECTORS[source_type.lower()] = connector_class
 
 
-def get_connector(source_spec: dict[str, Any], config: "Config") -> Connector:
+def get_connector(source_spec: dict[str, Any], config: Config) -> Connector:
     """
     Get the appropriate connector for a source specification.
 

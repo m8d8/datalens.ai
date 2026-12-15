@@ -18,7 +18,8 @@ import html
 import json
 from typing import Any
 
-from datalens.glossary import GLOSSARY, tip as glossary_tip
+from datalens.glossary import GLOSSARY
+from datalens.glossary import tip as glossary_tip
 from datalens.profiling.quality import DIMENSION_WEIGHTS
 
 _e = html.escape
@@ -66,6 +67,7 @@ _ICON_PATHS = {
     "hash": '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
     "compass": '<circle cx="12" cy="12" r="9"/><path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z"/>',
     "activity": '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    "table": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>',
     "list": '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
 }
 

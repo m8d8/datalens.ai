@@ -6,11 +6,10 @@ Read JSON data from HTTP/REST APIs with authentication, pagination, and retry su
 
 from __future__ import annotations
 
-import json
 import logging
 import time
-from typing import Any, Callable, Iterator
-from urllib.parse import urljoin, urlparse
+from collections.abc import Iterator
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +26,7 @@ def httpx_available() -> bool:
 class HTTPConnector:
     """
     Connector for reading data from HTTP/REST APIs.
-    
+
     Supports:
     - Multiple authentication methods (Basic, Bearer, API Key, OAuth2)
     - Automatic pagination (cursor, offset, page-based)
@@ -35,7 +34,7 @@ class HTTPConnector:
     - Rate limiting
     - Request/response transforms
     """
-    
+
     def __init__(
         self,
         base_url: str,
@@ -78,16 +77,16 @@ class HTTPConnector:
                 "httpx is required for HTTP connector. "
                 "Install with: uv add httpx"
             )
-        
+
         import httpx
-        
+
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.max_retries = max_retries
         self.retry_delay = retry_delay
         self.rate_limit = rate_limit
         self._last_request_time: float = 0
-        
+
         # Build headers
         self._headers = headers.copy() if headers else {}
         if custom_headers:
@@ -101,7 +100,7 @@ class HTTPConnector:
             self._setup_auth_from_params(auth_params, httpx)
         else:
             self._setup_auth(auth_type, auth_token, username, password, api_key, api_key_header, httpx)
-        
+
         self._client = httpx.Client(
             base_url=self.base_url,
             headers=self._headers,
@@ -163,7 +162,7 @@ class HTTPConnector:
                 sleep_time = self.rate_limit - elapsed
                 logger.debug(f"Rate limiting: sleeping {sleep_time:.2f}s")
                 time.sleep(sleep_time)
-    
+
     def _request_with_retry(
         self,
         method: str,
@@ -172,19 +171,19 @@ class HTTPConnector:
     ) -> Any:
         """Make request with retry logic."""
         import httpx
-        
+
         url = path if path.startswith("http") else f"{self.base_url}/{path.lstrip('/')}"
-        
+
         for attempt in range(self.max_retries + 1):
             try:
                 self._rate_limit_wait()
-                
+
                 response = self._client.request(method, url, **kwargs)
                 self._last_request_time = time.time()
-                
+
                 response.raise_for_status()
                 return response.json()
-                
+
             except httpx.HTTPStatusError as e:
                 if e.response.status_code in (429, 500, 502, 503, 504):
                     if attempt < self.max_retries:
@@ -206,22 +205,22 @@ class HTTPConnector:
                     time.sleep(delay)
                     continue
                 raise
-        
+
         raise RuntimeError(f"Request failed after {self.max_retries} retries")
-    
+
     def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
         """
         Make GET request.
-        
+
         Args:
             path: API path (relative to base_url)
             params: Query parameters
-        
+
         Returns:
             Parsed JSON response
         """
         return self._request_with_retry("GET", path, params=params)
-    
+
     def post(
         self,
         path: str,
@@ -230,17 +229,17 @@ class HTTPConnector:
     ) -> Any:
         """
         Make POST request.
-        
+
         Args:
             path: API path (relative to base_url)
             data: Request body (will be JSON-encoded)
             params: Query parameters
-        
+
         Returns:
             Parsed JSON response
         """
         return self._request_with_retry("POST", path, json=data, params=params)
-    
+
     def fetch_paginated(
         self,
         path: str,
@@ -259,7 +258,7 @@ class HTTPConnector:
     ) -> list[dict]:
         """
         Fetch records with automatic pagination.
-        
+
         Args:
             path: API path
             params: Base query parameters
@@ -273,25 +272,25 @@ class HTTPConnector:
             page_size: Records per page
             max_pages: Maximum pages to fetch
             max_records: Maximum total records to fetch
-        
+
         Returns:
             List of all records
         """
         records: list[dict] = []
         params = params.copy() if params else {}
         params[limit_param] = page_size
-        
+
         page = 0
         offset = 0
         cursor = None
-        
+
         while True:
             # Check limits
             if max_pages and page >= max_pages:
                 break
             if max_records and len(records) >= max_records:
                 break
-            
+
             # Set pagination params
             if pagination_type == "offset":
                 params[offset_param] = offset
@@ -299,26 +298,26 @@ class HTTPConnector:
                 params[page_param] = page + 1  # Usually 1-indexed
             elif pagination_type == "cursor" and cursor:
                 params[cursor_param] = cursor
-            
+
             # Fetch page
             response = self.get(path, params=params)
-            
+
             # Extract records
             if data_key:
                 page_records = response.get(data_key, [])
             else:
                 page_records = response if isinstance(response, list) else []
-            
+
             if not page_records:
                 break
-            
+
             records.extend(page_records)
             logger.debug(f"Fetched page {page + 1}: {len(page_records)} records")
-            
+
             # Update pagination state
             page += 1
             offset += len(page_records)
-            
+
             if pagination_type == "cursor":
                 cursor = response.get(next_cursor_key)
                 if not cursor:
@@ -326,10 +325,10 @@ class HTTPConnector:
             elif len(page_records) < page_size:
                 # Last page (partial)
                 break
-        
+
         logger.info(f"Total records fetched: {len(records)}")
         return records[:max_records] if max_records else records
-    
+
     def stream_paginated(
         self,
         path: str,
@@ -343,7 +342,7 @@ class HTTPConnector:
     ) -> Iterator[dict]:
         """
         Stream records with pagination (memory-efficient).
-        
+
         Args:
             path: API path
             params: Base query parameters
@@ -352,36 +351,36 @@ class HTTPConnector:
             limit_param: Parameter name for page size
             offset_param: Parameter name for offset
             page_size: Records per page
-        
+
         Yields:
             Records one at a time
         """
         params = params.copy() if params else {}
         params[limit_param] = page_size
         offset = 0
-        
+
         while True:
             if pagination_type == "offset":
                 params[offset_param] = offset
-            
+
             response = self.get(path, params=params)
-            
+
             if data_key:
                 page_records = response.get(data_key, [])
             else:
                 page_records = response if isinstance(response, list) else []
-            
+
             if not page_records:
                 break
-            
+
             for record in page_records:
                 yield record
-            
+
             offset += len(page_records)
-            
+
             if len(page_records) < page_size:
                 break
-    
+
     def read_records(
         self,
         path: str,
@@ -394,7 +393,7 @@ class HTTPConnector:
     ) -> list[dict]:
         """
         Read records from API endpoint.
-        
+
         Args:
             path: API path
             params: Query parameters
@@ -402,7 +401,7 @@ class HTTPConnector:
             max_records: Maximum records to fetch
             paginated: Whether to use pagination
             **pagination_kwargs: Additional pagination arguments
-        
+
         Returns:
             List of records
         """
@@ -414,24 +413,24 @@ class HTTPConnector:
                 max_records=max_records,
                 **pagination_kwargs,
             )
-        
+
         response = self.get(path, params=params)
-        
+
         if data_key:
             records = response.get(data_key, [])
         elif isinstance(response, list):
             records = response
         else:
             records = [response]
-        
+
         return records[:max_records] if max_records else records
-    
+
     def close(self) -> None:
         """Close the HTTP client."""
         self._client.close()
-    
-    def __enter__(self) -> "HTTPConnector":
+
+    def __enter__(self) -> HTTPConnector:
         return self
-    
+
     def __exit__(self, *args: Any) -> None:
         self.close()

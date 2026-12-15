@@ -4,7 +4,6 @@ Claude Desktop / Claude Code license provider — uses `claude` CLI when authent
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any
 
 from datalens.ai.base import AIProvider, is_model_error
@@ -20,7 +19,7 @@ if TYPE_CHECKING:
 class ClaudeLoginProvider(AIProvider):
     """Anthropic Claude via local CLI session (Claude Code / Desktop)."""
 
-    def __init__(self, config: "Config") -> None:
+    def __init__(self, config: Config) -> None:
         super().__init__(config)
         claude_cfg = config.secrets.get("claude", {})
         self._cli_path = claude_cfg.get("cli_path") or find_executable("claude")

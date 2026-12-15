@@ -25,7 +25,7 @@ class CursorLoginProvider(AIProvider):
     Cursor provider: prefers logged-in cursor-agent (license), falls back to API key.
     """
 
-    def __init__(self, config: "Config") -> None:
+    def __init__(self, config: Config) -> None:
         super().__init__(config)
         cursor_cfg = config.secrets.get("cursor", {})
         self._api_key = (

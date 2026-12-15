@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import json
 import os
-from typing import TYPE_CHECKING, Any, Iterator
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, Any
 
 from pymongo import MongoClient
 from pymongo.errors import ConnectionFailure, OperationFailure
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 class MongoDBConnector(Connector):
     """Connector for MongoDB databases."""
 
-    def __init__(self, source_spec: dict[str, Any], config: "Config") -> None:
+    def __init__(self, source_spec: dict[str, Any], config: Config) -> None:
         super().__init__(source_spec, config)
         self._client: MongoClient | None = None
         self._db: Any = None

@@ -25,6 +25,7 @@ from __future__ import annotations
 from typing import Any
 
 from datalens.drift.baseline import history_values, learn_band, score_against_band
+from datalens.drift.data_diff import finding_for as data_finding
 from datalens.drift.metrics import (
     categorical_psi,
     field_coverage,
@@ -102,12 +103,16 @@ def build_drift_report(
     reference_metrics: dict[str, float] | None = None,
     history: list[dict[str, Any]] | None = None,
     reference_fields: set[tuple[str, str]] | None = None,
+    data_drift: dict[str, Any] | None = None,
+    data_settings: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """
     Build the drift report, or None when there is nothing to compare against.
 
     ``history`` is the list of earlier runs, newest first, each
     ``{"tag", "timestamp", "metrics", "breached"}`` — used by rolling mode.
+    ``data_drift`` (``data_diff.build_data_drift``) adds one ``data_changes`` finding per object whose
+    values changed on matched rows — info unless ``drift.data_diff`` warn/fail thresholds are set.
     ``reference_fields`` are (object, path) foreign keys: their value mix follows
     whichever entities appear in a load, so it isn't judged as distribution drift.
     """
@@ -314,11 +319,17 @@ def build_drift_report(
                                                       describe_rule(rule, ev.direction), ev.threshold))
             _static(out, rules, metric, obj, path, ref_metrics[key], new, label, where)
 
+    for obj_result in (data_drift or {}).get("objects", []):
+        finding = data_finding(obj_result, data_settings or {})
+        if finding is not None:
+            out.add(**finding)
+
     findings = out.findings
     # Causes before symptoms: structural and volume changes first, derived scores last.
     kind_rank = {"object_removed": 0, "row_count": 1, "field_removed": 2, "type_changed": 3, "coverage": 4,
                  "orphan_pct": 5, "field_renamed": 6, "categories_new": 7, "categories_vanished": 8,
-                 "distribution": 9, "distinct": 10, "field_added": 11, "object_added": 12, "dqi": 13, "health": 14}
+                 "distribution": 9, "distinct": 10, "field_added": 11, "object_added": 12, "data_changes": 13,
+                 "dqi": 14, "health": 15}
     findings.sort(key=lambda f: (-SEVERITY_ORDER[f["severity"]], kind_rank.get(f["kind"], 20),
                                  f.get("object", ""), f.get("field", "")))
     counts = {sev: sum(1 for f in findings if f["severity"] == sev) for sev in ("fail", "warn", "info")}
@@ -342,6 +353,7 @@ def build_drift_report(
             for o in sorted(skipped_small)
         ],
         "findings": findings,
+        "data_changes": (data_drift or {}).get("summary"),
         "highlights": [f["message"] for f in findings if f["severity"] in ("fail", "warn")][:10],
         "coverage_changes": sorted(coverage_obs, key=lambda c: (-SEVERITY_ORDER[c["severity"]],
                                                                 -abs(c["delta_pct"] or 0))),
@@ -387,9 +399,7 @@ def _rules_in_effect(rules: DriftRules, findings: list[dict[str, Any]], rolling:
                 continue
             scope = (f.get("rule") or {}).get("scope")
             obj, fld = f.get("object") or "", f.get("field") or ""
-            if entry["scope"] in ("builtin", "dataset") and scope == entry["scope"]:
-                hits.append(f)
-            elif entry["scope"] == "object" and scope == "object" and fnmatch.fnmatchcase(obj, entry["target"]):
+            if entry["scope"] in ("builtin", "dataset") and scope == entry["scope"] or entry["scope"] == "object" and scope == "object" and fnmatch.fnmatchcase(obj, entry["target"]):
                 hits.append(f)
             elif entry["scope"] == "field" and scope == "field":
                 t_obj, _, t_fld = entry["target"].partition(".")
@@ -547,7 +557,7 @@ def _pair_renames(ref_obj, cur_obj, removed, added) -> list[tuple[str, str, str]
             cov_gap = abs(field_coverage(of, ref_obj.get("sampled", 0)) - field_coverage(nf, cur_obj.get("sampled", 0)))
             if cov_gap > 10:
                 continue
-            ov, nv = set((of.get("value_counts") or {})), set((nf.get("value_counts") or {}))
+            ov, nv = set(of.get("value_counts") or {}), set(nf.get("value_counts") or {})
             overlap = len(ov & nv) / len(ov | nv) if ov | nv else 0.0
             if overlap < 0.5:
                 continue

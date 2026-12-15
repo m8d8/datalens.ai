@@ -8,8 +8,8 @@ Record-level comparison — detect data-level changes for matching records.
 """
 
 from datalens.compare.deep_diff import (
-    PathComparison,
     DeepSchemaDiff,
+    PathComparison,
     compare_deep_schemas,
 )
 from datalens.compare.record_comparison import (

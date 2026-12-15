@@ -230,9 +230,14 @@ What changed versus the reference run — the previous run, a fixed baseline, or
   one (by `--run-date`). Only windows your history covers are shown; hover a cell for the run and value compared.
 - **Field-level detail** — new/removed fields as Field-Explorer tables, type changes and coverage shifts with
   before/after value distributions, an object filter and **Export Drift CSV**.
+- **Data Changes** — same rows, different values. Rows of the two runs are matched on an identifier field (not line
+  number); each object shows the key used, how many rows changed, which fields changed (changed / filled / cleared /
+  whitespace only), rows added and removed, and a before → after table. Also in `*-datalens-data-changes.csv`. Needs a
+  full read of both runs (`--sample-size 0`); PII fields show as digests.
 
 **How to use it:** read the breaches top-down — structural and volume changes come first, derived scores last.
-The same findings are in `*-datalens-drift-report.json` and in the Action Plan with fixes.
+The same findings are in `*-datalens-drift-report.json` and in the Action Plan with fixes. Running this daily:
+[Monitoring guide](MONITORING.md).
 
 ---
 

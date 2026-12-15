@@ -1,0 +1,45 @@
+// Jenkinsfile: daily drift check on an ephemeral agent (for example an EC2 agent started from a fixed AMI).
+// The agent disappears after the build, so the history folder lives in S3: restored first, saved last.
+// Needs: datalens and the AWS CLI on the agent image, an instance profile that can read/write the bucket prefix,
+// and a "datalens-slack-webhook" secret-text credential. Replace the bucket, connection and schedule.
+pipeline {
+  agent { label 'ec2-ephemeral' }
+  triggers { cron('H 3 * * *') }
+  options {
+    disableConcurrentBuilds()   // two runs writing history at once would overwrite each other
+    timeout(time: 2, unit: 'HOURS')
+  }
+  environment {
+    HIST = "${WORKSPACE}/history"
+    S3_HISTORY = 's3://my-datalens-history/orders-feed/'
+    SLACK_WEBHOOK = credentials('datalens-slack-webhook')
+  }
+  stages {
+    stage('Restore history') {
+      steps {
+        // Fail here if S3 is unreachable. Otherwise the run would quietly become a "first run" and the learned baseline is lost.
+        sh 'mkdir -p "$HIST" && aws s3 sync "$S3_HISTORY" "$HIST" --only-show-errors'
+      }
+    }
+    stage('Profile and gate') {
+      steps {
+        sh '''
+          DAY=$(date +%F)
+          datalens analyze --cc nightly_export -o output --history-dir "$HIST" \
+            --version-tag "$DAY" --run-date "$DAY" \
+            --compare-to rolling --sample-size 0 \
+            --fail-on fail --min-score health=70,dqi=85 --max-drop dqi=5 \
+            --history-retention-days 90 \
+            --notify "slack:$SLACK_WEBHOOK" --format json > summary.json
+        '''
+      }
+    }
+  }
+  post {
+    always {
+      // Save even when the gate failed: a breached run is kept out of the learned baseline automatically.
+      sh 'aws s3 sync "$HIST" "$S3_HISTORY" --delete --only-show-errors'
+      archiveArtifacts artifacts: 'summary.json, output/**/*-datalens-report.html, output/**/*-datalens-drift-report.json, output/**/*-datalens-data-changes.csv', allowEmptyArchive: true
+    }
+  }
+}

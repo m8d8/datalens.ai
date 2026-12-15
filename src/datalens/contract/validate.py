@@ -136,7 +136,7 @@ def _under_open_parent(path: str, exp: ExpectedObject) -> bool:
 def _field_checks(obj: str, sampled: int, f: dict[str, Any], ef: ExpectedField) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     where = f"`{obj}.{ef.path}`"
-    types = {t: c for t, c in (f.get("types") or {}).items()}
+    types = dict((f.get("types") or {}).items())
     non_null = {t: c for t, c in types.items() if t != "null"}
     total = sum(non_null.values())
 

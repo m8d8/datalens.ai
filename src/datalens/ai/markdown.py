@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from typing import Any
 
-
 _SECTION_TITLES = {
     "unique_id_patterns": "Unique ID Patterns",
     "key_domain_fields": "Key & Domain Fields",

@@ -402,7 +402,7 @@ def _compute_timeliness(date_fields: list[dict[str, Any]]) -> QualityDimension:
     """Score timeliness by inspecting sample date values for recency and future-date issues."""
     import datetime as _dt
 
-    now = _dt.datetime.now(_dt.timezone.utc).replace(tzinfo=None)
+    now = _dt.datetime.now(_dt.UTC).replace(tzinfo=None)
     parsed_ages_days: list[float] = []
     future_count = 0
     parsed_count = 0

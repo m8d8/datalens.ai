@@ -43,12 +43,15 @@ class ProfileScratch:
       counts, cross-object containment (FK/orphan checks) and value overlap use it.
     - ``rows[obj]``: up to ROW_SAMPLE_SIZE raw records, for row-level checks.
     - ``overflow[obj]``: paths whose distinct values exceeded distinct_track_limit.
+    - ``diff_rows[obj]``: ``{"rows": [...], "complete": bool, "total": n}`` — every row (up to
+      ``drift.data_diff.max_rows``) for the row-level data diff; masked before it is stored.
     """
 
     def __init__(self) -> None:
         self.hashes: dict[str, dict[str, Counter]] = {}
         self.rows: dict[str, list[dict[str, Any]]] = {}
         self.overflow: dict[str, set[str]] = {}
+        self.diff_rows: dict[str, dict[str, Any]] = {}
 
     def field_hashes(self, obj: str, path: str) -> Counter | None:
         return self.hashes.get(obj, {}).get(path)
@@ -56,7 +59,7 @@ class ProfileScratch:
 
 def profile_source(
     connector: Connector,
-    config: "Config",
+    config: Config,
     scratch: ProfileScratch | None = None,
 ) -> dict[str, Any]:
     """
@@ -91,7 +94,7 @@ def profile_source(
 def profile_object(
     connector: Connector,
     obj: ObjectRef,
-    config: "Config",
+    config: Config,
     scratch: ProfileScratch | None = None,
 ) -> dict[str, Any]:
     """
@@ -109,7 +112,13 @@ def profile_object(
     stats: dict[str, dict[str, Any]] = {}
     sample_records: list[dict[str, Any]] = []
     rows: list[dict[str, Any]] = []
+    diff_rows: list[dict[str, Any]] = []
     sampled_count = 0
+
+    from datalens.drift.data_diff import data_diff_settings
+
+    diff_cfg = data_diff_settings(getattr(config, "drift", None))
+    diff_limit = int(diff_cfg["max_rows"]) if diff_cfg["enabled"] and scratch is not None else 0
 
     # Sample records and collect stats
     for record in connector.sample(
@@ -124,6 +133,8 @@ def profile_object(
             sample_records.append(_sanitize_record(record))
         if len(rows) < ROW_SAMPLE_SIZE:
             rows.append(record)
+        if len(diff_rows) < diff_limit:
+            diff_rows.append(record)
 
         # Walk document and collect field statistics
         doc_array_fields: dict[str, dict[str, bool]] = {}
@@ -147,6 +158,15 @@ def profile_object(
         scratch.hashes[obj.name] = {path: info["hashes"] for path, info in stats.items()}
         scratch.rows[obj.name] = rows
         scratch.overflow[obj.name] = {p for p, info in stats.items() if info["hash_overflow"]}
+        if diff_limit:
+            seen_all = obj.metadata.get("total_rows") if obj.metadata else None
+            seen_all = sampled_count if seen_all is None and not config.sample_size else seen_all
+            scratch.diff_rows[obj.name] = {
+                "rows": diff_rows,
+                # Every row of the object was read and kept (not a sample, not cut by max_rows).
+                "complete": seen_all == sampled_count == len(diff_rows),
+                "total": seen_all if seen_all is not None else sampled_count,
+            }
 
     profile: dict[str, Any] = {
         "object": obj.name,
@@ -220,7 +240,7 @@ def numeric_profile(values: list[float], seen: int) -> dict[str, Any] | None:
     }
 
 
-def _track_value(entry: dict[str, Any], prim_value: Any, config: "Config") -> None:
+def _track_value(entry: dict[str, Any], prim_value: Any, config: Config) -> None:
     """Record one primitive value: examples, capped value_counts, and exact distinct hashes."""
     if len(entry["examples"]) < config.max_examples:
         if prim_value not in entry["examples"]:
@@ -251,7 +271,7 @@ def _walk_doc_for_stats(
     doc: Any,
     prefix: str,
     stats: dict[str, dict[str, Any]],
-    config: "Config",
+    config: Config,
     depth: int,
     array_depth: int,
     doc_array_fields: dict[str, dict[str, bool]],
@@ -380,7 +400,7 @@ def _flush_doc_array_fields(
 def _finalize_fields(
     stats: dict[str, dict[str, Any]],
     total_sampled: int,
-    config: "Config",
+    config: Config,
 ) -> list[dict[str, Any]]:
     """Convert raw stats to final field entries."""
     fields: list[dict[str, Any]] = []
@@ -411,7 +431,7 @@ def _finalize_fields(
             field_entry["date_range"] = {"min": info["str_min"], "max": info["str_max"]}
 
         if low_cardinality:
-            field_entry["distinct_values"] = sorted(str(v) for v in value_counts.keys())
+            field_entry["distinct_values"] = sorted(str(v) for v in value_counts)
             # Include all value counts for low cardinality fields
             field_entry["value_counts"] = {str(k): v for k, v in value_counts.most_common()}
         else:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 
 # Ordered: more specific first
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
@@ -80,7 +80,7 @@ def _candidate_values(field_data: dict[str, Any]) -> list[str]:
     values: list[str] = []
     vc = field_data.get("value_counts") or {}
     if isinstance(vc, dict):
-        values.extend(str(k) for k in vc.keys() if k is not None)
+        values.extend(str(k) for k in vc if k is not None)
     elif isinstance(vc, list):
         for entry in vc:
             if isinstance(entry, (list, tuple)) and entry and entry[0] is not None:

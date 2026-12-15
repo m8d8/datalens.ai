@@ -24,7 +24,6 @@ from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
-
 # ─── Tunable thresholds (later: lift into Config) ────────────────────────────
 
 HEALTH_HEALTHY_MIN = 80.0        # health score >= → 🟢

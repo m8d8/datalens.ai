@@ -214,8 +214,10 @@ def make_handler(ws: RunWorkspace, session: ChatSession, token: str, provider_na
             if not secrets.compare_digest(self.headers.get("X-Datalens-Token", ""), token):
                 return self._json(403, {"ok": False, "error": "bad session token"})
             try:
-                length = min(int(self.headers.get("Content-Length", "0")), 200_000)
+                length = max(0, min(int(self.headers.get("Content-Length", "0")), 200_000))
                 body = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError("body must be a JSON object")
             except (ValueError, json.JSONDecodeError):
                 return self._json(400, {"ok": False, "error": "invalid JSON"})
             question = str(body.get("question", "")).strip()[:4000]

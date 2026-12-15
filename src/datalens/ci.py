@@ -50,7 +50,7 @@ def build_run_summary(result: Any, *, run_date: str | None = None) -> dict[str, 
     scores: dict[str, float | None] = {
         "health": verdict.get("score"),
         "dqi": quality.get("overall_dqi"),
-        **{k: v for k, v in (quality.get("schema_dimensions") or {}).items()},
+        **dict((quality.get("schema_dimensions") or {}).items()),
     }
     return {
         "version_tag": result.version_tag,

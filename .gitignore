@@ -42,7 +42,6 @@ htmlcov/
 _legacy/
 
 # uv
-uv.lock
 
 # tmp
 tmp/
@@ -53,3 +52,8 @@ tmp/**
 
 # Local AI assistant settings
 .claude/settings.local.json
+
+# Datalens history holds stored rows and a secret salt: never commit it
+.history/
+**/.history/
+.salt

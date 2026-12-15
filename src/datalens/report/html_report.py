@@ -24,12 +24,18 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from datalens.config import Config
 
-from datalens.profiling.pii import PIIType, detect_pii_in_schema, get_pii_summary
-from datalens.profiling.quality import compute_schema_quality, get_quality_color, get_quality_grade
-from datalens.profiling.relationships import analyze_relationships, generate_relationship_graph
-from datalens.profiling.statistics import compute_statistics_summary
-from datalens.profiling.patterns import analyze_patterns
+from datalens.glossary import tip as tip_text
+from datalens.profiling.coverage import coverage_pct as true_coverage
+from datalens.profiling.coverage import null_empty_pct
+from datalens.profiling.insights import build_insights
 from datalens.profiling.joins import analyze_joins
+from datalens.profiling.patterns import analyze_patterns
+from datalens.profiling.pii import detect_pii_in_schema, get_pii_summary
+from datalens.profiling.quality import compute_schema_quality, get_quality_color, get_quality_grade
+from datalens.profiling.relationships import analyze_relationships
+from datalens.profiling.statistics import compute_statistics_summary
+from datalens.report._logo import LOGO_ICON_DARK_SVG, LOGO_ICON_LIGHT_SVG
+from datalens.report.ai_review import render_ai_review
 from datalens.report.sections import (
     CHAT_OFFLINE_HTML,
     render_action_plan,
@@ -39,11 +45,6 @@ from datalens.report.sections import (
     tip,
 )
 from datalens.report.sections import icon as section_icon
-from datalens.glossary import tip as tip_text
-from datalens.report.ai_review import render_ai_review
-from datalens.profiling.coverage import coverage_pct as true_coverage, null_empty_pct
-from datalens.profiling.insights import build_insights
-from datalens.report._logo import LOGO_ICON_DARK_SVG, LOGO_ICON_LIGHT_SVG
 
 
 def _svg_data_uri(svg: str) -> str:
@@ -54,7 +55,7 @@ def _svg_data_uri(svg: str) -> str:
 
 def generate_html_report(
     schema_json: dict[str, Any],
-    config: "Config",
+    config: Config,
     *,
     patterns_data: dict[str, Any] | None = None,
     quality_data: Any | None = None,
@@ -70,6 +71,7 @@ def generate_html_report(
     ai_insights: dict[str, Any] | None = None,
     decision: dict[str, Any] | None = None,
     drift_report: dict[str, Any] | None = None,
+    data_drift: dict[str, Any] | None = None,
     contract: dict[str, Any] | None = None,
     current_metrics: dict[str, float] | None = None,
     current_run_date: str | None = None,
@@ -96,6 +98,7 @@ def generate_html_report(
         diff: Optional ``history.diff.SchemaDiff`` for the Trends & Drift view.
         history: Optional earlier runs (``HistoryStore.load_runs()``) for the drift timeline.
         drift_report: Optional ``datalens.drift`` report (findings + rules) for Trends & Drift.
+        data_drift: Optional row-level value changes (``datalens.drift.data_diff``) — the Data Changes section.
         contract: Optional BYOS expected-schema report (Expected Schema tab).
         current_metrics: This run's flat metrics (the timeline's last point).
         ai_insights: Optional AI-enriched narrative (rendered only when present).
@@ -144,7 +147,7 @@ def generate_html_report(
     quality_html = _render_quality_tab(quality_data) if quality_data else ""
     trends_html = (
         render_drift_report(drift_report, history, current_metrics, current_run_date)
-        + _render_trends_drift(diff, decision, schema_json, previous_schema, drift_report)
+        + _render_trends_drift(diff, decision, schema_json, previous_schema, drift_report, data_drift)
     )
     action_plan_html = render_action_plan(decision, config.version_tag)
     how_scored_html = render_how_scored(decision, _quality_dict(quality_data))
@@ -270,14 +273,14 @@ def _build_tabs(
     include_contract: bool = False,
 ) -> dict[str, str]:
     """Build chapter-grouped tabs HTML based on enabled features.
-    
+
     Returns a dict with keys: verdict, shape, health, structure, fingerprint
     Each value is the HTML for the tabs in that chapter.
     """
     # Define chapters and their tabs
     # Format: (tab_id, label, icon, persona_hide)
     # persona_hide: space-separated personas to hide from (e.g., "business" or "business technical")
-    
+
     # Each tab sits under the question it answers. "business" in the last field
     # hides the tab in the Business view (which keeps only decision-level tabs).
     chapters: dict[str, list[tuple[str, str, str, str]]] = {
@@ -324,14 +327,14 @@ def _build_tabs(
     # Build HTML for each chapter
     result: dict[str, str] = {}
     first_overall = True
-    
+
     for chapter, tabs in chapters.items():
         tab_html = []
         for i, (tab_id, label, icon, persona_hide) in enumerate(tabs):
             active = "active" if first_overall else ""
             if first_overall:
                 first_overall = False
-            
+
             persona_attr = f' data-persona-hide="{persona_hide}"' if persona_hide else ""
             tab_html.append(
                 f'<button class="tab {active}" data-tab="{tab_id}"{persona_attr}>'
@@ -340,7 +343,7 @@ def _build_tabs(
                 f'</button>'
             )
         result[chapter] = "\n".join(tab_html)
-    
+
     return result
 
 
@@ -361,7 +364,7 @@ def _render_overview(
     dqi = round(quality_data.overall_dqi, 1) if quality_data else 0
     dqi_grade = get_quality_grade(quality_data.overall_dqi) if quality_data else "N/A"
     pii_count = pii_summary.get("total_pii_fields", 0) if pii_summary else 0
-    
+
     cover_html = f"""
         <section class="cover-band">
             <div class="cover-verdict">
@@ -403,7 +406,7 @@ def _render_overview(
             </div>
         </section>
     """
-    
+
     # Executive Summary banner (v2 decision layer) — leads the Overview.
     exec_summary_html = _render_executive_summary(decision)
     # DQI card
@@ -760,6 +763,7 @@ _DRIFT_ICONS = [
     ("New Objects", "plus-square", "var(--color-success)"), ("Removed Objects", "trash", "var(--color-danger)"),
     ("New Fields", "plus-circle", "var(--color-success)"), ("Removed Fields", "minus-circle", "var(--color-danger)"),
     ("Type Changes", "shuffle", "var(--color-caution)"), ("Coverage Shifts", "trending-down", "var(--color-warning)"),
+    ("Data Changes", "table", "var(--accent-primary)"),
     ("Cardinality Changes", "hash", "var(--color-info)"),
 ]
 
@@ -769,6 +773,7 @@ _DRIFT_SECTIONS = [  # title fragment → (export key, export label)
     ("New Objects", "new_objects", "New objects"), ("Removed Objects", "removed_objects", "Removed objects"),
     ("New Fields", "new_fields", "New fields"), ("Removed Fields", "removed_fields", "Removed fields"),
     ("Type Changes", "type_changes", "Type changes"), ("Coverage Shifts", "coverage_changes", "Coverage changes"),
+    ("Data Changes", "data_changes", "Data changes"),
     ("Cardinality Changes", "cardinality", "Cardinality changes"),
 ]
 
@@ -870,6 +875,7 @@ _CHANGE_AREAS = [
     ("Coverage", {"coverage"}),
     ("Integrity", {"orphan_pct"}),
     ("Values", {"distribution", "categories_new", "categories_vanished", "distinct"}),
+    ("Data", {"data_changes"}),
     ("Scores", {"dqi", "health"}),
 ]
 
@@ -1194,12 +1200,108 @@ _DRIFT_TOOLBAR_JS = """
 """
 
 
+_DATA_ROWS_SHOWN = 300
+_KIND_META = {"changed": ("changed", "var(--color-warning)"), "filled": ("filled", "var(--color-success)"),
+              "cleared": ("cleared", "var(--color-danger)"), "whitespace": ("whitespace only", "var(--text-tertiary)")}
+
+
+def _render_data_changes(data_drift: dict[str, Any] | None) -> str:
+    """
+    Data Changes: for rows matched on an identifier field (not line number), every cell whose value
+    differs from the reference run — plus rows added / removed — per object.
+    """
+    if not data_drift:
+        return ""
+    objects = [o for o in data_drift.get("objects", []) if o.get("status") == "ok"]
+    notes = data_drift.get("notes", [])
+    changed = [o for o in objects if o["changed_cells"] or o["added"] or o["removed"]]
+    if not changed:
+        if not notes:
+            return ""
+        note_html = "".join(f"<li>{html.escape(n)}</li>" for n in notes)
+        return (f'<div class="card"><div class="card-header"><h3>Data Changes <span class="badge badge-info">0</span>'
+                f'</h3></div><div class="card-body"><p style="color:var(--text-secondary)">Values could not be '
+                f'compared row by row:</p><ul>{note_html}</ul></div></div>')
+
+    def esc(v: Any) -> str:
+        return html.escape(str(v))
+
+    blocks, rows = [], []
+    for o in changed:
+        name = o["object"]
+        fields = "".join(
+            f'<tr data-object="{esc(name)}"><td><code>{esc(f["field"])}</code></td>'
+            f'<td class="text-center"><b>{f["cells"]:,}</b></td><td class="text-center">{f["changed"]:,}</td>'
+            f'<td class="text-center">{f["filled"]:,}</td><td class="text-center">{f["cleared"]:,}</td>'
+            f'<td class="text-center">{f["whitespace"]:,}</td></tr>' for f in o["by_field"][:40])
+        keys = lambda ks, cls: "".join(f'<span class="badge {cls}" style="margin:2px">{esc(k)}</span>'  # noqa: E731
+                                       for k in ks[:50]) + (f' <span class="mini-dist-more">+{len(ks) - 50:,} more</span>'
+                                                            if len(ks) > 50 else "")
+        added = (f'<div style="margin:6px 0"><b>Rows added ({o["added"]:,}):</b> {keys(o["added_keys"], "badge-success")}</div>'
+                 if o["added"] else "")
+        removed = (f'<div style="margin:6px 0"><b>Rows removed ({o["removed"]:,}):</b> {keys(o["removed_keys"], "badge-danger")}</div>'
+                   if o["removed"] else "")
+        extra = []
+        if o.get("duplicate_keys"):
+            extra.append(f'{o["duplicate_keys"]:,} duplicated key(s) skipped')
+        if o.get("rows_without_key"):
+            extra.append(f'{o["rows_without_key"]:,} row(s) without a key skipped')
+        extra_txt = f' <span style="color:var(--text-tertiary)">({"; ".join(extra)})</span>' if extra else ""
+        blocks.append(f"""
+            <div class="data-obj" data-object="{esc(name)}" style="margin-bottom:var(--space-lg)">
+                <h4 style="margin:0 0 4px"><span class="object-name">{esc(name)}</span>
+                    <span class="badge badge-warning">{o["changed_rows"]:,} of {o["matched"]:,} rows changed
+                    ({o["changed_pct"]:.1f}%)</span></h4>
+                <p style="color:var(--text-secondary);margin:2px 0 8px">Rows matched on
+                    <code>{esc(", ".join(o["key"]))}</code> ({esc(o["key_source"])}); {o["changed_cells"]:,} cell(s)
+                    changed across {len(o["by_field"])} of {o["fields_compared"]} compared field(s).{extra_txt}</p>
+                {added}{removed}
+                <div class="table-container"><table class="data-table sortable"><thead><tr>
+                    <th>Field</th><th class="text-center">Cells changed</th><th class="text-center">Value changed</th>
+                    <th class="text-center">Filled</th><th class="text-center">Cleared</th>
+                    <th class="text-center">Whitespace only</th></tr></thead><tbody>{fields}</tbody></table></div>
+            </div>""")
+        for c in o["changes"][:_DATA_ROWS_SHOWN]:
+            label, color = _KIND_META.get(c["kind"], (c["kind"], "var(--text-secondary)"))
+            rows.append(f"""<tr data-object="{esc(name)}"><td><span class="object-name">{esc(name)}</span></td>
+                <td><code>{esc(c["key"])}</code></td><td><code>{esc(c["field"])}</code></td>
+                <td><span style="color:{color};font-weight:600">{esc(label)}</span></td>
+                <td class="dd-old">{esc(c["old"]) or "—"}</td><td class="dd-new">{esc(c["new"]) or "—"}</td></tr>""")
+        if len(o["changes"]) > _DATA_ROWS_SHOWN:
+            rows.append(f'<tr data-object="{esc(name)}"><td colspan="6" style="color:var(--text-tertiary)">'
+                        f'{esc(name)}: showing the first {_DATA_ROWS_SHOWN:,} of {len(o["changes"]):,} changed cells — '
+                        f'all of them are in the <code>-datalens-data-changes.csv</code> and '
+                        f'<code>-datalens-data-drift.json</code> artifacts.</td></tr>')
+    total = sum(o["changed_cells"] for o in changed)
+    note_html = "".join(f'<p style="color:var(--text-tertiary);margin:4px 0">{html.escape(n)}</p>' for n in notes)
+    return f"""
+        <div class="card">
+            <div class="card-header"><h3>Data Changes <span class="badge badge-warning">{total:,}</span></h3></div>
+            <div class="card-body">
+                <style>
+                    .dd-old {{ background:color-mix(in srgb, var(--color-danger) 9%, transparent);
+                               max-width:340px; overflow-wrap:anywhere; }}
+                    .dd-new {{ background:color-mix(in srgb, var(--color-success) 9%, transparent);
+                               max-width:340px; overflow-wrap:anywhere; }}
+                </style>
+                <p style="color:var(--text-secondary);margin-top:0">Same rows, different values — rows are matched
+                    on an identifier field, so inserted or re-ordered lines don't show up as changes.</p>
+                {note_html}{"".join(blocks)}
+                <div class="table-container"><table class="data-table sortable drift-table"><thead><tr>
+                    <th>Object</th><th>Key</th><th>Field</th><th>Change</th><th>Before</th><th>After</th>
+                </tr></thead><tbody>{"".join(rows)}</tbody></table></div>
+            </div>
+        </div>
+    """
+
+
 def _render_trends_drift(
     diff: Any | None,
     decision: dict[str, Any] | None,
     schema_json: dict[str, Any] | None = None,
     previous_schema: dict[str, Any] | None = None,
     drift_report: dict[str, Any] | None = None,
+    data_drift: dict[str, Any] | None = None,
 ) -> str:
     """
     Render the Trends & Drift tab from a ``history.diff.SchemaDiff``.
@@ -1228,7 +1330,12 @@ def _render_trends_drift(
     severity = (decision or {}).get("drift_severity", "none")
     badge_cls, _ = _DRIFT_BADGE.get(severity, _DRIFT_BADGE["none"])
 
-    if not getattr(diff, "has_drift", False):
+    data_changed = bool(((data_drift or {}).get("summary") or {}).get("has_changes"))
+    if not getattr(diff, "has_drift", False) and not data_changed:
+        data_note = "".join(f'<p style="color:var(--text-tertiary)">{html.escape(n)}</p>'
+                            for n in (data_drift or {}).get("notes", []))
+        data_ok = (" Values of matched rows are identical too." if (data_drift or {}).get("summary", {})
+                   .get("objects_compared") else "")
         return f"""
             <div class="card">
                 <div class="card-header"><h3>Schema Drift
@@ -1237,7 +1344,7 @@ def _render_trends_drift(
                     <div style="font-size:2.5rem">✅</div>
                     <h3>No changes detected</h3>
                     <p style="color:var(--text-secondary)">
-                        The schema is identical to the previous run.</p>
+                        The schema is identical to the previous run.{data_ok}</p>{data_note}
                 </div>
             </div>
         """
@@ -1372,6 +1479,8 @@ def _render_trends_drift(
                 </tr></thead><tbody>{rows}</tbody></table></div></div>
             </div>
         """)
+
+    sections.append(_render_data_changes(data_drift))
 
     # Cardinality changes (best-effort generic rendering)
     card_changes = getattr(diff, "cardinality_changes", [])
@@ -1765,16 +1874,16 @@ def _render_locale_dimensions(locale_dims: dict[str, Any]) -> str:
     """Render the locale/geographic dimensions section."""
     if not locale_dims:
         return ""
-    
+
     has_loc = locale_dims.get("has_localization", False)
     has_geo = locale_dims.get("has_geo", False)
     has_curr = locale_dims.get("has_currency", False)
-    
+
     if not (has_loc or has_geo or has_curr):
         return ""
-    
+
     sections = []
-    
+
     # Locale-keyed fields (nested objects with locale keys)
     locale_keyed = locale_dims.get("locale_keyed_fields", [])
     if locale_keyed:
@@ -1796,7 +1905,7 @@ def _render_locale_dimensions(locale_dims: dict[str, Any]) -> str:
                 </table>
             </div>
         ''')
-    
+
     # Locale/language code fields
     locale_fields = locale_dims.get("locale_fields", [])
     if locale_fields:
@@ -1816,7 +1925,7 @@ def _render_locale_dimensions(locale_dims: dict[str, Any]) -> str:
                 </table>
             </div>
         ''')
-    
+
     # Country code fields
     country_fields = locale_dims.get("country_fields", [])
     if country_fields:
@@ -1836,7 +1945,7 @@ def _render_locale_dimensions(locale_dims: dict[str, Any]) -> str:
                 </table>
             </div>
         ''')
-    
+
     # Currency fields
     currency_fields = locale_dims.get("currency_fields", [])
     if currency_fields:
@@ -1856,12 +1965,12 @@ def _render_locale_dimensions(locale_dims: dict[str, Any]) -> str:
                 </table>
             </div>
         ''')
-    
+
     # Summary of detected values
     locales = locale_dims.get("locales_found", [])
     countries = locale_dims.get("countries_found", [])
     currencies = locale_dims.get("currencies_found", [])
-    
+
     summary_items = []
     if locales:
         locale_str = ", ".join(f"{loc}" for loc, _ in locales[:10])
@@ -1876,7 +1985,7 @@ def _render_locale_dimensions(locale_dims: dict[str, Any]) -> str:
     if currencies:
         curr_str = ", ".join(f"{c}" for c, _ in currencies)
         summary_items.append(f'<span class="dim-badge"><strong>Currencies:</strong> {html.escape(curr_str)}</span>')
-    
+
     summary_html = ""
     if summary_items:
         summary_html = f'''
@@ -1884,7 +1993,7 @@ def _render_locale_dimensions(locale_dims: dict[str, Any]) -> str:
                 {"".join(summary_items)}
             </div>
         '''
-    
+
     return f'''
         <div class="locale-dimensions-section">
             <h3>🌍 Locale & Geographic Dimensions</h3>
@@ -1912,50 +2021,103 @@ def _ai_status_to_sev(status: str) -> str:
     return {"pass": "low", "warn": "medium", "fail": "high"}.get(status, "low")
 
 
-def _render_content_universe(universe: dict[str, Any]) -> str:
-    segments = universe.get("segments") or []
-    if not segments:
-        return ""
+_UNIVERSE_PALETTE = [
+    "#4f8cff", "#ff7f50", "#7ed957", "#ffd166", "#c77dff",
+    "#06d6a0", "#ef476f", "#118ab2", "#f78c6b", "#8ac926",
+]
+
+
+def _universe_pie(dim: dict[str, Any]) -> str:
     import math
-    total = universe.get("total_records", 0) or 1
-    palette = [
-        "#4f8cff", "#ff7f50", "#7ed957", "#ffd166", "#c77dff",
-        "#06d6a0", "#ef476f", "#118ab2", "#f78c6b", "#8ac926",
-    ]
+    segments = dim["segments"]
+    total = dim.get("total_records", 0) or 1
     cx, cy, r_outer, r_inner = 130, 130, 110, 60
-    paths = []
-    legend = []
+    paths, legend = [], []
     angle = -math.pi / 2
     for i, seg in enumerate(segments):
-        portion = seg["count"] / total
-        sweep = portion * 2 * math.pi
+        sweep = seg["count"] / total * 2 * math.pi
+        sweep = min(sweep, 2 * math.pi - 0.0001)  # a single full slice can't be one arc
         a2 = angle + sweep
         large = 1 if sweep > math.pi else 0
         x1 = cx + r_outer * math.cos(angle); y1 = cy + r_outer * math.sin(angle)
         x2 = cx + r_outer * math.cos(a2);   y2 = cy + r_outer * math.sin(a2)
         x3 = cx + r_inner * math.cos(a2);   y3 = cy + r_inner * math.sin(a2)
         x4 = cx + r_inner * math.cos(angle); y4 = cy + r_inner * math.sin(angle)
-        color = palette[i % len(palette)]
+        color = _UNIVERSE_PALETTE[i % len(_UNIVERSE_PALETTE)]
+        label = html.escape(seg["label"])
         paths.append(
             f'<path d="M {x1:.1f} {y1:.1f} A {r_outer} {r_outer} 0 {large} 1 {x2:.1f} {y2:.1f} '
             f'L {x3:.1f} {y3:.1f} A {r_inner} {r_inner} 0 {large} 0 {x4:.1f} {y4:.1f} Z" '
-            f'fill="{color}" />'
+            f'fill="{color}"><title>{label}: {seg["count"]:,} ({seg["pct"]:.1f}%)</title></path>'
         )
         legend.append(
             f'<div class="legend-row"><span class="legend-swatch" style="background:{color}"></span>'
-            f'{html.escape(seg["label"])} — {seg["count"]:,} ({seg["pct"]:.1f}%)</div>'
+            f'{label} — {seg["count"]:,} ({seg["pct"]:.1f}%)</div>'
         )
         angle = a2
+    return (
+        '<div class="universe-layout">'
+        f'<svg viewBox="0 0 260 260" width="260" height="260" role="img" '
+        f'aria-label="Distribution of {html.escape(dim["field"])}">{"".join(paths)}</svg>'
+        f'<div class="universe-legend">{"".join(legend)}</div></div>'
+    )
 
+
+def _universe_bars(dim: dict[str, Any]) -> str:
+    """Vertical bar leaderboard, largest first, one colour per bar."""
+    segments = dim["segments"]
+    n = len(segments)
+    top = max(seg["count"] for seg in segments) or 1
+    bar_w, gap, left, chart_h, label_h, top_pad = 22, 8, 10, 180, 110, 22
+    width = left * 2 + n * (bar_w + gap)
+    height = top_pad + chart_h + label_h
+    bars = []
+    for i, seg in enumerate(segments):
+        h = max(2, seg["count"] / top * chart_h)
+        x = left + i * (bar_w + gap)
+        y = top_pad + chart_h - h
+        color = _UNIVERSE_PALETTE[i % len(_UNIVERSE_PALETTE)]
+        label = html.escape(seg["label"])
+        short = html.escape(seg["label"] if len(seg["label"]) <= 18 else seg["label"][:17] + "…")
+        cx = x + bar_w / 2
+        bars.append(
+            f'<g><title>{label}: {seg["count"]:,} ({seg["pct"]:.1f}%)</title>'
+            f'<rect x="{x}" y="{y:.1f}" width="{bar_w}" height="{h:.1f}" rx="3" fill="{color}"/>'
+            f'<text x="{cx:.1f}" y="{y - 5:.1f}" text-anchor="middle" font-size="10" fill="currentColor">{seg["pct"]:.0f}%</text>'
+            f'<text x="{cx:.1f}" y="{top_pad + chart_h + 12}" font-size="11" fill="currentColor" '
+            f'transform="rotate(50 {cx:.1f} {top_pad + chart_h + 12})">{short}</text></g>'
+        )
+    return (
+        f'<div class="universe-bars" style="overflow-x:auto">'
+        f'<svg viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" '
+        f'aria-label="Value distribution of {html.escape(dim["field"])}">{"".join(bars)}</svg></div>'
+    )
+
+
+def _render_content_universe(universe: dict[str, Any]) -> str:
+    dims = universe.get("dimensions") or []
+    if not dims:
+        return ""
+    by_field: dict[str, list[dict[str, Any]]] = {}
+    for dim in dims:
+        by_field.setdefault(dim["field"], []).append(dim)
+    blocks = []
+    for field_name, group in by_field.items():
+        cards = "".join(
+            f'<div class="universe-card{" universe-agg" if dim.get("aggregate") else ""}">'
+            f'<h5>{"🧮 " if dim.get("aggregate") else ""}{html.escape(dim["object"])} <span class="universe-meta">{dim["distinct"]} value'
+            f'{"" if dim["distinct"] == 1 else "s"} · {dim["coverage_pct"]:.0f}% filled</span></h5>'
+            f'{_universe_pie(dim) if dim["kind"] == "pie" else _universe_bars(dim)}</div>'
+            for dim in group
+        )
+        blocks.append(
+            f'<div class="universe-row"><h4>{html.escape(field_name)}</h4><div class="universe-cards">{cards}</div></div>'
+        )
     return f"""
         <div class="content-universe">
-            <h3>🌌 Content Universe ({html.escape(universe.get("field") or "")})</h3>
-            <div class="universe-layout">
-                <svg viewBox="0 0 260 260" width="260" height="260" role="img" aria-label="Content universe donut">
-                    {"".join(paths)}
-                </svg>
-                <div class="universe-legend">{"".join(legend)}</div>
-            </div>
+            <h3>🌌 Content Universe</h3>
+            <p class="universe-intro">Fields with few distinct values and nearly every record filled: they describe what kind of data this is. Each object that has the field gets its own chart.</p>
+            {"".join(blocks)}
         </div>
     """
 
@@ -2130,11 +2292,11 @@ def _render_joins_tab(joins_data: dict[str, Any], objects: list | None = None) -
     common_rows = "".join(common_rows_list)
 
     subtabs = [
-        ("jk-keys",    f"🔑 Keys",           f"({pk_count})"),
-        ("jk-joins",   f"🔗 Join Candidates", f"({len(all_joins)})"),
-        ("jk-common",  f"🔀 Common Fields",   f"({len(common_fields)})"),
-        ("jk-dupes",   f"🔄 Duplicates",      f"({dup_count})"),
-        ("jk-nested",  f"🪺 Nested",          f"({nested_count})"),
+        ("jk-keys",    "🔑 Keys",           f"({pk_count})"),
+        ("jk-joins",   "🔗 Join Candidates", f"({len(all_joins)})"),
+        ("jk-common",  "🔀 Common Fields",   f"({len(common_fields)})"),
+        ("jk-dupes",   "🔄 Duplicates",      f"({dup_count})"),
+        ("jk-nested",  "🪺 Nested",          f"({nested_count})"),
     ]
 
     tab_btns = "\n".join(
@@ -2487,7 +2649,12 @@ def _render_field_explorer(objects: list[dict[str, Any]], pii_data: dict | None,
             pii_badge = ""
             if pii_key in pii_lookup:
                 pii_type = pii_lookup[pii_key]
-                pii_badge = f'<span class="pii-badge">🔒 {pii_type}</span>'
+                pii_tip = html.escape(
+                    f"Flagged as possible PII ({pii_type}) from the field name and/or its values. "
+                    "Not every flag is real PII. To see the unmasked values and no PII flags, "
+                    "re-run with PII detection disabled: --no-pii-detection (or pii_detection: false in config.yaml)."
+                , quote=True)
+                pii_badge = f'<span class="pii-badge" title="{pii_tip}" aria-label="{pii_tip}" tabindex="0">🔒 {pii_type}</span>'
 
             # Coverage styling: the same 5-band scale as the Coverage heatmap
             cov_class = _coverage_band(coverage_pct)
@@ -2728,7 +2895,7 @@ def _render_distributions(objects: list[dict[str, Any]], schema_json: dict | Non
     sorted_group_keys = []
     if "__top_level__" in grouped_charts:
         sorted_group_keys.append("__top_level__")
-    sorted_group_keys.extend(sorted(k for k in grouped_charts.keys() if k != "__top_level__"))
+    sorted_group_keys.extend(sorted(k for k in grouped_charts if k != "__top_level__"))
 
     nav_links = []
     group_sections = []
@@ -5069,6 +5236,12 @@ _HTML_TEMPLATE = '''<!DOCTYPE html>
         .universe-layout {{
             display: flex; gap: var(--space-lg); align-items: center; flex-wrap: wrap;
         }}
+        .universe-row {{ margin: var(--space-md) 0; }}
+        .universe-cards {{ display: flex; flex-wrap: wrap; gap: var(--space-lg); }}
+        .universe-agg {{ padding-left: var(--space-md); border-left: 3px solid var(--accent-primary); }}
+        .universe-card h5 {{ margin: 0 0 var(--space-sm); font-size: 0.95rem; }}
+        .universe-meta {{ font-weight: 400; font-size: 0.8rem; color: var(--text-muted); margin-left: 6px; }}
+        .universe-intro {{ color: var(--text-muted); font-size: 0.875rem; }}
         .universe-legend {{ display: flex; flex-direction: column; gap: 4px; }}
         .legend-row {{ display: flex; align-items: center; gap: var(--space-sm); font-size: 0.875rem; }}
         .legend-swatch {{ width: 14px; height: 14px; border-radius: 3px; display: inline-block; }}

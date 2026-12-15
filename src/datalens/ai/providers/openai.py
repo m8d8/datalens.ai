@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 class OpenAIProvider(AIProvider):
     """OpenAI API provider (API key authentication)."""
 
-    def __init__(self, config: "Config") -> None:
+    def __init__(self, config: Config) -> None:
         super().__init__(config)
         self._client = None
         openai_cfg = config.secrets.get("openai", {})
