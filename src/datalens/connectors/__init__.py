@@ -10,6 +10,7 @@ their dependencies unless used.
 
 from datalens.connectors.base import Connector, ObjectRef, Record
 
+
 # Lazy imports for cloud connectors with optional dependencies
 def get_s3_connector():
     """Get S3 connector (requires boto3)."""
@@ -28,7 +29,7 @@ def get_ftp_connectors():
 
 __all__ = [
     "Connector",
-    "ObjectRef", 
+    "ObjectRef",
     "Record",
     "get_s3_connector",
     "get_http_connector",

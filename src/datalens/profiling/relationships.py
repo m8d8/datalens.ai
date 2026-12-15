@@ -21,17 +21,15 @@ STRATEGY (value-first, name-last):
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from datalens.profiling.joins import (
     _coverage,
-    _distinct_set,
-    _is_audit_field,
-    _is_join_useless,
-    _identifier_bias,
     _depth,
+    _distinct_set,
+    _identifier_bias,
+    _is_join_useless,
 )
 
 
@@ -97,7 +95,7 @@ def detect_value_joins(
     fallback for high-cardinality capped fields.  Delegates to joins.py logic.
     """
     # Import here to avoid circular at module load time.
-    from datalens.profiling.joins import find_value_confirmed_joins, JoinCandidate
+    from datalens.profiling.joins import JoinCandidate, find_value_confirmed_joins
 
     raw: list[JoinCandidate] = find_value_confirmed_joins(schema_json, min_jaccard)
     results = []
@@ -124,7 +122,7 @@ def detect_shared_enums(
     min_jaccard: float = 0.6,
 ) -> list[RelationshipCandidate]:
     """
-    Detect shared low-cardinality enum/reference fields (e.g. country codes, genres).
+    Detect shared low-cardinality enum/reference fields (e.g. country codes, categories).
 
     Only looks at fields with <= 50 distinct values.
     Excludes audit, temporal, and identity fields.

@@ -13,7 +13,6 @@ import re
 from collections import Counter
 from typing import Any
 
-
 # ─── Locale & Geographic Dimensions ──────────────────────────────────────────
 
 _ISO_LOCALE_RE = re.compile(r'^[a-z]{2}(?:[_-][A-Z]{2})?$')  # en, en_US, en-US
@@ -24,7 +23,7 @@ def build_locale_dimensions(
 ) -> dict[str, Any]:
     """
     Detect locale and geographic dimensions in the data.
-    
+
     Returns:
         locale_keyed_fields: Fields that are objects with ISO locale keys (e.g., title.en, title.fr)
         locale_fields: Scalar fields containing locale codes
@@ -41,19 +40,19 @@ def build_locale_dimensions(
     locales_found: Counter[str] = Counter()
     countries_found: Counter[str] = Counter()
     currencies_found: Counter[str] = Counter()
-    
+
     # Extract from patterns_data
     if patterns_data:
         for field_info in patterns_data.get("fields", []):
             matches = field_info.get("matches", [])
             obj_name = field_info.get("object", "")
             path = field_info.get("path", "")
-            
+
             for m in matches:
                 pattern = m.get("pattern", "")
                 samples = m.get("sample_values", [])
                 conformance = m.get("conformance", 0)
-                
+
                 if pattern == "locale_code" and conformance > 0.5:
                     locale_fields.append({
                         "object": obj_name,
@@ -64,7 +63,7 @@ def build_locale_dimensions(
                     for v in samples:
                         if _ISO_LOCALE_RE.match(str(v)):
                             locales_found[str(v).lower().replace('-', '_')] += 1
-                
+
                 elif pattern == "country_code_iso2" and conformance > 0.5:
                     country_fields.append({
                         "object": obj_name,
@@ -75,7 +74,7 @@ def build_locale_dimensions(
                     for v in samples:
                         if len(str(v)) == 2:
                             countries_found[str(v).upper()] += 1
-                
+
                 elif pattern == "currency_code" and conformance > 0.5:
                     currency_fields.append({
                         "object": obj_name,
@@ -86,13 +85,13 @@ def build_locale_dimensions(
                     for v in samples:
                         if len(str(v)) == 3:
                             currencies_found[str(v).upper()] += 1
-    
+
     # Detect locale-keyed nested objects (e.g., title.en, title.fr)
     # Look for parent fields that have children with ISO locale leaf names
     for obj in schema_json.get("objects", []):
         obj_name = obj.get("object", "")
         fields = obj.get("fields", [])
-        
+
         # Group fields by parent path
         parent_children: dict[str, list[str]] = {}
         for f in fields:
@@ -103,7 +102,7 @@ def build_locale_dimensions(
                 if parent not in parent_children:
                     parent_children[parent] = []
                 parent_children[parent].append(leaf)
-        
+
         # Check if children look like locales
         for parent, children in parent_children.items():
             locale_children = [c for c in children if _ISO_LOCALE_RE.match(c)]
@@ -116,7 +115,7 @@ def build_locale_dimensions(
                 })
                 for loc in locale_children:
                     locales_found[loc.lower().replace('-', '_')] += 1
-    
+
     return {
         "locale_keyed_fields": locale_keyed_fields,
         "locale_fields": locale_fields,
@@ -148,7 +147,7 @@ UNIVERSE_MIN_RECORDS = 30
 _ID_LIKE_TOKENS = {"ids", "uuids", "guids", "keys", "codes", "slugs", "refs"}
 """Plural identifier words (umpire_ids, team_ids): lists of ids describe links, not content."""
 
-_TYPE_LIKE = {"type", "__type", "kind", "category", "recordtype", "doctype", "genre", "class", "segment", "status"}
+_TYPE_LIKE = {"type", "__type", "kind", "category", "recordtype", "doctype", "class", "segment", "status"}
 
 
 def _value_counts_pairs(vc: Any) -> list[tuple[Any, int]]:
@@ -194,7 +193,12 @@ def build_content_universe(schema_json: dict[str, Any]) -> dict[str, Any]:
 
     ``field`` / ``segments`` / ``total_records`` mirror the first dimension.
     """
-    from datalens.profiling.naming import is_identifier_name, is_placeholder_name, leaf_name, name_tokens
+    from datalens.profiling.naming import (
+        is_identifier_name,
+        is_placeholder_name,
+        leaf_name,
+        name_tokens,
+    )
 
     candidates: list[dict[str, Any]] = []
     for obj in schema_json.get("objects", []):
@@ -239,7 +243,7 @@ def build_content_universe(schema_json: dict[str, Any]) -> dict[str, Any]:
                 "_leaf": leaf.lower(),
             })
 
-    # Group the same field across objects (Provider in every sheet). A field that qualifies
+    # Group the same field across objects (Category in every sheet). A field that qualifies
     # in every object is the best shared yardstick for the whole dataset, so groups are ranked
     # by how many objects they cover, then by name hint and coverage. Each group shows one
     # chart per object plus, with 2+ objects, a combined chart (counts summed across objects).
@@ -398,7 +402,7 @@ def build_swot(
     multi_type_fields = 0
     for obj in objects:
         for f in obj.get("fields", []):
-            types = [t for t in f.get("types", {}).keys() if t != "null"]
+            types = [t for t in f.get("types", {}) if t != "null"]
             if len(types) > 1:
                 multi_type_fields += 1
     if multi_type_fields:
@@ -582,7 +586,7 @@ def build_ai_readiness(
     multi = 0
     for obj in objects:
         for f in obj.get("fields", []):
-            types = [t for t in f.get("types", {}).keys() if t != "null"]
+            types = [t for t in f.get("types", {}) if t != "null"]
             if len(types) > 1:
                 multi += 1
     checks.append(

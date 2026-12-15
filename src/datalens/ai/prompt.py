@@ -8,7 +8,6 @@ from typing import Any
 
 from datalens.ai.context import summarize_analytics_for_prompt, summarize_schema_for_prompt
 
-
 INSIGHT_SECTION_KEYS = (
     "unique_id_patterns",
     "key_domain_fields",

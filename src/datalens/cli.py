@@ -48,7 +48,7 @@ from datalens.ci import (
     parse_gate_spec,
     reference_scores_from_metrics,
 )
-from datalens.config import Config, ConnectionLoader, load_config
+from datalens.config import ConnectionLoader, load_config
 
 console = Console()
 
@@ -319,6 +319,14 @@ def cli() -> None:
     help="Compute drift against the configured reference (drift.compare_to; default: previous run).",
 )
 @click.option(
+    "--data-diff/--no-data-diff",
+    "data_diff",
+    default=None,
+    help="Compare values of the same rows with the reference run (rows matched on an auto-detected "
+    "identifier field, not line number). On by default; needs the reference run to have been saved "
+    "by this version. Configure under drift.data_diff.",
+)
+@click.option(
     "--run-date",
     default=None,
     help="Logical date of the data (e.g. 2026-05-31). History is ordered by it, so back-fills work.",
@@ -487,6 +495,7 @@ def analyze_cmd(
     version_tag: str | None,
     compare_to: str | None,
     detect_drift: bool,
+    data_diff: bool | None,
     run_date: str | None,
     drift_rules: str | None,
     coverage_drop: float | None,
@@ -663,6 +672,9 @@ def analyze_cmd(
 
         # Drift rules: app config ← connection config 'drift' ← --drift-rules file.
         config.drift = _merge_drift_rules(config.drift, conn_drift, drift_rules)
+        if data_diff is not None:
+            config.drift = {**config.drift, "data_diff": {**(config.drift.get("data_diff") or {}),
+                                                           "enabled": data_diff}}
         config.drift = _apply_coverage_flags(config.drift, coverage_drop, coverage_increase, field_coverage_rules)
         if expected_schemas:
             config.expected_schemas = list(expected_schemas)
@@ -690,6 +702,7 @@ def analyze_cmd(
         drift_mode = _resolve_drift_mode(compare_to, detect_drift, config.drift)
         previous_schema = None
         reference_tag = None
+        reference_rows = None
         history_runs: list[dict[str, Any]] = []
         if drift_mode:
             history_runs = history_store.load_runs(exclude=config.version_tag)
@@ -699,6 +712,7 @@ def analyze_cmd(
                 reference_tag = history_runs[0]["tag"]
             if reference_tag:
                 previous_schema = history_store.load(reference_tag)
+                reference_rows = history_store.load_rows(reference_tag)
             if previous_schema is None:
                 if reference_tag:
                     console.print(
@@ -725,6 +739,7 @@ def analyze_cmd(
                 history_runs=history_runs,
                 drift_mode=drift_mode,
                 reference_tag=reference_tag,
+                reference_rows=reference_rows,
             )
 
             progress.update(task, description="[green]Analysis complete!")
@@ -741,6 +756,7 @@ def analyze_cmd(
                 categories=result.categories,
                 breached=(result.drift_report or {}).get("breached_metrics", []),
                 run_date=run_date,
+                rows=result.row_snapshot,
                 summary={
                     "status": run_summary["status"],
                     "health": run_summary["scores"].get("health"),
@@ -813,6 +829,30 @@ def analyze_cmd(
             console.print(
                 f"📈 Coverage Drift JSON: [link=file://{coverage_drift_file.absolute()}]{coverage_drift_file}[/link]"
             )
+
+        if result.data_drift is not None:
+            from datalens.drift.data_diff import changes_csv_rows, trim_for_json
+
+            data_settings = config.drift.get("data_diff") or {}
+            data_file = out_path / f"{artifact_prefix}-datalens-data-drift.json"
+            data_file.write_text(
+                json.dumps(trim_for_json(result.data_drift, int(data_settings.get("max_changes", 50_000))),
+                           indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+            console.print(f"🔬 Data Drift JSON: [link=file://{data_file.absolute()}]{data_file}[/link]")
+            if result.data_drift["summary"]["has_changes"]:
+                import csv
+
+                csv_file = out_path / f"{artifact_prefix}-datalens-data-changes.csv"
+                with csv_file.open("w", newline="", encoding="utf-8") as fh:
+                    csv.writer(fh).writerows(changes_csv_rows(result.data_drift))
+                ds = result.data_drift["summary"]
+                console.print(
+                    f"🧮 Data Changes CSV: [link=file://{csv_file.absolute()}]{csv_file}[/link] "
+                    f"[dim]({ds['cells_changed']:,} cell(s) in {ds['rows_changed']:,} row(s); "
+                    f"+{ds['rows_added']:,} / −{ds['rows_removed']:,} rows)[/dim]"
+                )
+            for note in result.data_drift.get("notes", []):
+                console.print(f"[yellow]⚠ Data diff: {note}[/yellow]")
 
         if result.contract is not None:
             contract_file = out_path / f"{artifact_prefix}-datalens-contract.json"
@@ -1265,7 +1305,7 @@ def drift_cmd(run_tag, compare_to, out_dir, history_dir, drift_rules, config_fil
     Useful to tune thresholds on past runs, or to gate a pipeline step that runs
     after profiling. Uses each run's saved schema and metrics.
     """
-    from datalens.ci import EXIT_WARN, EXIT_OK
+    from datalens.ci import EXIT_OK, EXIT_WARN
     from datalens.drift import DriftRules, build_drift_report
 
     store = _history_store(history_dir, out_dir)
@@ -1377,7 +1417,7 @@ def schema_infer(source, path, pattern, connection_config, sample_size, output, 
     result = _profile_for_schema(source, path, pattern, connection_config, sample_size)
     inferred = infer_schema(result.schema_json, required_coverage=required_coverage)
     Path(output).write_text(json.dumps(inferred, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    n = sum(len((o.get("properties") or {})) for o in inferred["objects"].values())
+    n = sum(len(o.get("properties") or {}) for o in inferred["objects"].values())
     console.print(f"📐 Wrote expected schema for {len(inferred['objects'])} object(s), {n} top-level field(s): {output}")
     console.print("[dim]Edit it (types, required, enum, ranges, x-datalens thresholds), then pass it with "
                   "`datalens analyze --schema <file>`.[/dim]")
@@ -1912,7 +1952,8 @@ def compare_cmd(
         # Run record comparison if requested
         record_diff = None
         if compare_records:
-            from datalens.compare import load_records_from_source, compare_records as compare_records_fn
+            from datalens.compare import compare_records as compare_records_fn
+            from datalens.compare import load_records_from_source
 
             # Parse composite key
             key_fields = [f.strip() for f in match_by.split(",")]
@@ -2045,7 +2086,7 @@ def compare_cmd(
             ]
         else:
             summary_parts = [
-                f"Record Comparison Only:\n"
+                "Record Comparison Only:\n"
             ]
 
         if record_diff:

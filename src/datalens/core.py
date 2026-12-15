@@ -10,26 +10,35 @@ The CLI and future web service are thin callers of this engine.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
+from datalens.ai.service import run_ai_insights
 from datalens.config import Config
 from datalens.connectors.registry import get_connector
-from datalens.profiling.sampler import ProfileScratch, profile_source
 from datalens.contract import load_expected_schemas, validate_contract
 from datalens.drift import DriftRules, build_drift_report, extract_metrics
+from datalens.drift.data_diff import build_data_drift, data_diff_settings, snapshot_object
 from datalens.drift.metrics import extract_categories
-from datalens.profiling.masking import mask_schema, raw_values_for_masked_fields, scrub
+from datalens.history.diff import detect_drift
+from datalens.profiling.decision import (
+    build_decision_layer,
+    refresh_drift_driver,
+    refresh_next_steps,
+)
+from datalens.profiling.insights import build_insights
+from datalens.profiling.joins import analyze_joins
+from datalens.profiling.masking import (
+    fields_to_mask,
+    mask_schema,
+    raw_values_for_masked_fields,
+    scrub,
+)
+from datalens.profiling.patterns import analyze_patterns
 from datalens.profiling.pii import detect_pii_in_schema, get_pii_summary
 from datalens.profiling.quality import compute_schema_quality
-from datalens.profiling.statistics import compute_statistics_summary
 from datalens.profiling.relationships import analyze_relationships
-from datalens.profiling.patterns import analyze_patterns
-from datalens.profiling.joins import analyze_joins
-from datalens.profiling.insights import build_insights
-from datalens.profiling.decision import build_decision_layer, refresh_drift_driver, refresh_next_steps
-from datalens.history.diff import detect_drift
-from datalens.ai.service import run_ai_insights
+from datalens.profiling.sampler import ProfileScratch, profile_source
+from datalens.profiling.statistics import compute_statistics_summary
 from datalens.report.html_report import generate_html_report
 from datalens.report.summary import generate_summary
 
@@ -101,6 +110,12 @@ class AnalysisResult:
     metrics: dict[str, float] | None = None
     """Flat run metrics (row counts, coverage, scores…) saved to history for rolling baselines."""
 
+    row_snapshot: dict[str, Any] | None = None
+    """Row-level snapshot (masked, flattened) saved to history so a later run can diff values against this one."""
+
+    data_drift: dict[str, Any] | None = None
+    """Row-aligned value changes vs the reference run (added/removed rows, changed cells), if it had stored rows."""
+
     contract: dict[str, Any] | None = None
     """BYOS: conformance of this run to the expected schema(s), with every check."""
 
@@ -148,6 +163,7 @@ def analyze(
     history_runs: list[dict[str, Any]] | None = None,
     drift_mode: str | None = None,
     reference_tag: str | None = None,
+    reference_rows: dict[str, Any] | None = None,
 ) -> AnalysisResult:
     """
     Run schema analysis on a data source.
@@ -167,6 +183,8 @@ def analyze(
         drift_mode: "previous" | "baseline:<tag>" | "rolling". Defaults to
             ``config.drift["compare_to"]`` (or "previous").
         reference_tag: Version tag of ``previous_schema``, shown in the report.
+        reference_rows: Row snapshot of the reference run (``HistoryStore.load_rows()``); when
+            given, values of the same rows are diffed (see ``datalens.drift.data_diff``).
 
     Returns:
         AnalysisResult with schema JSON, summary, HTML report, and metadata.
@@ -218,6 +236,17 @@ def analyze(
         if pii_summary is not None:
             pii_summary["masking_enabled"] = bool(config.mask_pii)
             pii_summary["masked_fields"] = masked_fields
+
+        # Row snapshot for the data diff: masked here, while the PII detections are at hand.
+        diff_settings = data_diff_settings(config.drift)
+        row_snapshot = None
+        if scratch.diff_rows:
+            targets = fields_to_mask(pii_data) if config.mask_pii else {}
+            row_snapshot = {
+                name: snapshot_object(d["rows"], targets.get(name, {}).keys(), complete=d["complete"],
+                                      total=d["total"])
+                for name, d in scratch.diff_rows.items()
+            }
 
         # Generate summary
         summary_md = generate_summary(schema_json, config)
@@ -284,7 +313,13 @@ def analyze(
                 schema_json, metrics, rules=rules, mode=mode, reference_tag=reference_tag,
                 reference_schema=previous_schema, reference_metrics=reference_metrics,
                 history=runs, reference_fields=fk_fields,
+                data_drift=result.data_drift, data_settings=diff_settings,
             )
+
+        result.row_snapshot = row_snapshot
+        if previous_schema is not None and row_snapshot is not None:
+            result.data_drift = build_data_drift(row_snapshot, reference_rows, diff_settings,
+                                                 reference_tag=reference_tag)
 
         result.metrics = extract_metrics(schema_json, joins=joins_data, quality=result.quality)
         result.categories = extract_categories(schema_json, joins=joins_data)
@@ -325,6 +360,7 @@ def analyze(
             previous_schema=previous_schema,
             decision=result.decision,
             drift_report=result.drift_report,
+            data_drift=result.data_drift,
             contract=result.contract,
             history=history_runs,
             current_metrics=result.metrics,

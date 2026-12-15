@@ -110,9 +110,9 @@ def test_pii_token_matching_avoids_substring_false_positives():
     assert detect_pii_in_field("city", "string", ["Pune"]) == []
     (first,) = detect_pii_in_field("firstName", "string", [])
     assert first.pii_type == PIIType.NAME and first.confidence >= 0.75
-    # A bare "name" (channel name, team name…) is not PII; a person's name is.
-    assert detect_pii_in_field("name", "string", ["CNN Headlines"]) == []
-    assert detect_pii_in_field("Channel Name", "string", ["CNN Headlines"]) == []
+    # A bare "name" (product name, team name…) is not PII; a person's name is.
+    assert detect_pii_in_field("name", "string", ["Notebook Set"]) == []
+    assert detect_pii_in_field("Product Name", "string", ["Notebook Set"]) == []
     (user,) = detect_pii_in_field("user_name", "string", [])
     assert user.pii_type == PIIType.NAME
     (owner,) = detect_pii_in_field("owner", "string", [])

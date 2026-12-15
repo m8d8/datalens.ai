@@ -279,6 +279,28 @@ ignored; PSI must exceed 3× its sampling-noise floor; objects with fewer than `
 on coverage/categories/distributions; identifier, foreign-key and date fields aren't judged on value mix (new
 ids every day are growth, not drift); a sparse field that's merely absent today ("~0.1 rows expected") is info.
 
+### Data changes — same rows, different values
+
+Aggregate drift can't see a single edited cell. With drift on, datalens also matches the rows of the two runs on an
+identifier field and lists every changed value (**Trends & Drift → Data Changes**, `-datalens-data-changes.csv`,
+`-datalens-data-drift.json`). Rows are matched on that field, not line number, so inserted or re-ordered lines don't
+count as changes.
+
+- The key is detected per object: filled and unique on nearly every row, with the same values in both runs; names like
+  `id`, `number`, `code`, `key` win ties. Override it, or ignore noisy fields:
+  ```yaml
+  drift:
+    data_diff:
+      keys: {orders: order_id}   # or a list for a composite key
+      ignore_fields: [loaded_at]
+      warn_changed_pct: 25                  # % of matched rows changed; default: report only (info)
+      fail_changed_pct: 60
+  ```
+- Needs every row of both runs (sampled objects are skipped with a note: use `--sample-size 0` or a size ≥ the object)
+  and a reference run saved by this version. Re-run the baseline once if it predates this feature.
+- PII-masked fields are stored as short digests, so a change shows as `pii:ab12…` → `pii:cd34…`, never the value.
+- `--no-data-diff` turns it off.
+
 ### Drift rules — thresholds per dataset, object and field
 
 Put rules in the app config (`-c`), the connection config (`drift:` section) or a file passed with

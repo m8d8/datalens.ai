@@ -15,8 +15,9 @@ All connectors MUST be:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Iterator
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from datalens.config import Config
@@ -54,7 +55,7 @@ class Connector(ABC):
     - Retrieving counts and metadata
     """
 
-    def __init__(self, source_spec: dict[str, Any], config: "Config") -> None:
+    def __init__(self, source_spec: dict[str, Any], config: Config) -> None:
         """
         Initialize the connector with source specification and config.
 
@@ -152,7 +153,7 @@ class Connector(ABC):
         """
         ...
 
-    def __enter__(self) -> "Connector":
+    def __enter__(self) -> Connector:
         self.connect()
         return self
 

@@ -5,9 +5,10 @@ History Store — versioned storage of analysis artifacts.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 
 class HistoryStore:
@@ -38,6 +39,7 @@ class HistoryStore:
         breached: list[str] | None = None,
         run_date: str | None = None,
         summary: dict[str, Any] | None = None,
+        rows: dict[str, Any] | None = None,
     ) -> Path:
         """
         Save a schema analysis run.
@@ -52,6 +54,8 @@ class HistoryStore:
             run_date: Logical date of the data (``--run-date``); defaults to now.
                 Runs are ordered by it, so back-filled days land in the right place.
             summary: Small run summary (scores, drift status) for ``history list``.
+            rows: Row snapshot (``datalens.drift.data_diff.snapshot_object`` per object, PII already
+                masked) — lets a later run diff values row by row against this one.
 
         Returns:
             Path to the saved file.
@@ -74,6 +78,15 @@ class HistoryStore:
                            indent=1),
                 encoding="utf-8",
             )
+
+        rows_file = version_dir / "rows.json.gz"
+        if rows:
+            import gzip
+
+            with gzip.open(rows_file, "wt", encoding="utf-8") as fh:
+                json.dump(rows, fh, ensure_ascii=False, separators=(",", ":"))
+        elif rows_file.exists():
+            rows_file.unlink()  # a re-run under the same tag must not keep stale rows
 
         metadata = {
             "version_tag": version_tag,
@@ -102,6 +115,19 @@ class HistoryStore:
             return None
 
         return json.loads(schema_file.read_text(encoding="utf-8"))
+
+    def load_rows(self, version_tag: str) -> dict[str, Any] | None:
+        """Row snapshot saved with a run (``{object: {"complete", "total", "rows"}}``), or None."""
+        rows_file = self.base_dir / version_tag / "rows.json.gz"
+        if not rows_file.exists():
+            return None
+        import gzip
+
+        try:
+            with gzip.open(rows_file, "rt", encoding="utf-8") as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return None
 
     def list_versions(self) -> list[dict[str, Any]]:
         """

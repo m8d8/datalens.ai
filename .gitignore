@@ -42,7 +42,6 @@ htmlcov/
 _legacy/
 
 # uv
-uv.lock
 
 # tmp
 tmp/

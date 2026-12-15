@@ -16,6 +16,7 @@ __author__ = "Datalens Contributors"
 
 from datalens.core import analyze
 
+
 # Lazy imports for optional components
 def get_alert_manager():
     """Get AlertManager for configuring alerts and notifications."""

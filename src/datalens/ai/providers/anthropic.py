@@ -25,7 +25,7 @@ class AnthropicProvider(AIProvider):
     Requires ANTHROPIC_API_KEY in environment or secrets.
     """
 
-    def __init__(self, config: "Config") -> None:
+    def __init__(self, config: Config) -> None:
         super().__init__(config)
         self._client = None
         anthropic_cfg = config.secrets.get("anthropic", {})

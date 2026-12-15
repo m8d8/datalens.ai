@@ -5,9 +5,18 @@ All notable changes to this project are listed here. The format follows
 
 ## [Unreleased]
 
-## [1.0.1] - 2026-10-02
+## [1.0.1] - 2026-12-15
 
 ### Added
+- **Data Changes** (row-level data drift), on by default whenever drift is computed. Rows of the two runs are matched
+  on an auto-detected identifier field (filled and unique on nearly every row, same values in both runs, identifier-like
+  name preferred; a pair of fields if no single one qualifies), never on line number, so inserted or re-ordered lines
+  aren't changes. Every cell that differs on a matched row is listed (changed / filled / cleared / whitespace only),
+  plus rows added and removed. New "Data Changes" section after Coverage Shifts in Trends & Drift, a `data_changes`
+  finding per object in the drift report, and `-datalens-data-drift.json` / `-datalens-data-changes.csv` artifacts.
+  Findings are `info` unless `drift.data_diff.warn_changed_pct` / `fail_changed_pct` are set. Turn off with
+  `--no-data-diff`; set the key yourself with `drift.data_diff.keys`. Needs full reads of both runs (not a sample)
+  and a reference run saved by this version (history now keeps `rows.json.gz`, PII fields stored as digests).
 - The console now says when results come from a sample (per object: sampled of total) and how to get exact numbers:
   `--full-scan`, or a larger `--sample-size`.
 - Data Story "Content Universe" now picks up to 3 fields by their values instead of by name: text, not an id, 2–50
@@ -25,7 +34,7 @@ All notable changes to this project are listed here. The format follows
   a generated name (`col_6`, `Column1`, `Unnamed: 3`) in a file whose other headers are real names. If most headers are
   generated (`Column1, Column2, Column3`), that is the convention and an empty column is kept. Named columns and
   columns holding data are always kept.
-- PII false positives: a bare `name` field (channel, team, product) is no longer flagged; 9-digit ids are no longer
+- PII false positives: a bare `name` field (team, product) is no longer flagged; 9-digit ids are no longer
   read as SSNs (SSN, phone and passport values need separators or a matching field name; SSNs must be structurally
   valid; card numbers must pass Luhn).
 - Docs: the base install covers files and MongoDB; HTTP/REST APIs need the `cloud` extra.

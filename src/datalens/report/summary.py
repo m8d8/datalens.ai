@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from datalens.config import Config
 
 
-def generate_summary(schema_json: dict[str, Any], config: "Config") -> str:
+def generate_summary(schema_json: dict[str, Any], config: Config) -> str:
     """
     Generate a markdown schema summary.
 

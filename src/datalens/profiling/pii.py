@@ -134,7 +134,7 @@ _NAME_HINTS: dict[PIIType, tuple[set[str], float]] = {
 }
 
 # Generic words that *may* hold a person's name, reported at low confidence.
-# A bare "name" is deliberately absent: it labels channels, teams, products and
+# A bare "name" is deliberately absent: it labels teams, products and
 # venues far more often than people. Use ``pii_force`` for a column that is one.
 _WEAK_NAME_HINTS: dict[str, float] = {"author": 0.45, "owner": 0.4, "contact": 0.4}
 

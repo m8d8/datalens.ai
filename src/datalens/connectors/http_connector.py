@@ -7,7 +7,8 @@ Wraps the lower-level HTTPConnector class to provide a uniform interface.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Iterator
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, Any
 
 from datalens.connectors.base import Connector, ObjectRef, Record
 from datalens.connectors.http import HTTPConnector as HTTPClient
@@ -21,7 +22,7 @@ logger = logging.getLogger(__name__)
 class HTTPConnector(Connector):
     """HTTP/REST API connector implementing the Connector ABC."""
 
-    def __init__(self, source_spec: dict[str, Any], config: "Config") -> None:
+    def __init__(self, source_spec: dict[str, Any], config: Config) -> None:
         super().__init__(source_spec, config)
         self._client: HTTPClient | None = None
         self._objects: list[ObjectRef] = []

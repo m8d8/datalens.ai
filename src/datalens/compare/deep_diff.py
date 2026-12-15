@@ -7,9 +7,9 @@ deep mode (optional, with value sampling and overlap analysis).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
-from typing import Any
+from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Any
 
 
 @dataclass
@@ -287,7 +287,7 @@ def compare_deep_schemas(
         objs2_list = list(objects2.keys())
         # If objects have different names but same count, auto-map by index
         if len(objs1_list) == len(objs2_list) and objs1_list[0] != objs2_list[0]:
-            object_mapping = {o1: o2 for o1, o2 in zip(objs1_list, objs2_list)}
+            object_mapping = dict(zip(objs1_list, objs2_list))
 
     # Apply object mapping if available: rename objects2 keys to match objects1
     if object_mapping:

@@ -192,7 +192,7 @@ pipx inject datalens-ai anthropic          # add a package to an existing pipx i
 |---|---|---|---|
 | Check | `datalens version` | `datalens version` | `datalens version` |
 | Upgrade | `pipx upgrade datalens-ai` | `uv tool upgrade datalens-ai` | `pip install -U datalens-ai` |
-| Specific version | `pipx install datalens-ai==1.0.0 --force` | `uv tool install datalens-ai==1.0.0` | `pip install datalens-ai==1.0.0` |
+| Specific version | `pipx install datalens-ai==1.0.1 --force` | `uv tool install datalens-ai==1.0.1` | `pip install datalens-ai==1.0.1` |
 | Uninstall | `pipx uninstall datalens-ai` | `uv tool uninstall datalens-ai` | `pip uninstall datalens-ai` |
 
 Uninstalling leaves your config folder (`~/.datalens` on macOS, `%USERPROFILE%\.datalens` on Windows) and

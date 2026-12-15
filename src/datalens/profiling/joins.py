@@ -102,7 +102,7 @@ def _coverage(field_data: dict[str, Any], sampled: int) -> float:
 
 
 def _scratch_hashes(
-    scratch: "ProfileScratch | None", obj_name: str, path: str
+    scratch: ProfileScratch | None, obj_name: str, path: str
 ) -> Counter | None:
     """Exact value-hash counts for a field, or None when unavailable / over the tracking limit."""
     if scratch is None or path in scratch.overflow.get(obj_name, ()):
@@ -218,7 +218,7 @@ def infer_primary_keys(schema_json: dict[str, Any]) -> list[PrimaryKeyCandidate]
             path = f.get("path", "")
             if "[]" in path or "." in path:
                 continue  # prefer top-level scalar fields for PK
-            types = {t for t in f.get("types", {}).keys() if t != "null"}
+            types = {t for t in f.get("types", {}) if t != "null"}
             if not types or "object" in types or "array" in types:
                 continue
             cov = _coverage(f, sampled)
@@ -401,7 +401,7 @@ def _eligible_join_fields(
 def find_value_confirmed_joins(
     schema_json: dict[str, Any],
     min_jaccard: float = 0.15,
-    scratch: "ProfileScratch | None" = None,
+    scratch: ProfileScratch | None = None,
     min_containment: float = 0.8,
 ) -> list[JoinCandidate]:
     """
@@ -643,7 +643,7 @@ def find_intra_object_duplicates(
     schema_json: dict[str, Any],
     min_jaccard: float = 0.6,
     min_coverage: float = 0.5,
-    scratch: "ProfileScratch | None" = None,
+    scratch: ProfileScratch | None = None,
     shared_domains: list[dict[str, Any]] | None = None,
     min_row_equality: float = 0.9,
 ) -> list[DuplicateFieldCandidate]:
@@ -786,7 +786,7 @@ def find_intra_object_duplicates(
                         f"Structural: both are high-cardinality {af['type_sig']} identifier fields",
                         f"Cardinality profiles {af['ratio']:.0%} / {bf['ratio']:.0%} "
                         f"(ratio similarity {ratio_sim:.0%})",
-                        f"⚠ Run with --max-distinct 500+ to value-confirm overlap",
+                        "⚠ Run with --max-distinct 500+ to value-confirm overlap",
                     ]
                     kind = "structural_duplicate"
                     jaccard_val = 0.0
@@ -835,7 +835,7 @@ def _struct_type_sig(types: set[str]) -> str:
 def find_referential_integrity(
     schema_json: dict[str, Any],
     primary_keys: list[PrimaryKeyCandidate],
-    scratch: "ProfileScratch | None",
+    scratch: ProfileScratch | None,
     min_containment: float = 0.5,
 ) -> list[dict[str, Any]]:
     """
@@ -950,7 +950,7 @@ def _prefer_referenced_keys(
 
 def analyze_joins(
     schema_json: dict[str, Any],
-    scratch: "ProfileScratch | None" = None,
+    scratch: ProfileScratch | None = None,
 ) -> dict[str, Any]:
     """Top-level orchestration of all join/key inference."""
     pks = infer_primary_keys(schema_json)

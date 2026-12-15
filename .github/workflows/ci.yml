@@ -21,6 +21,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uv sync --extra dev
+      - run: uv run ruff check src
       - run: uv run pytest -q
 
   build:

@@ -31,9 +31,10 @@ import random
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import deque
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterator
+from typing import TYPE_CHECKING, Any
 
 from datalens.connectors.base import Connector, ObjectRef, Record
 from datalens.profiling.naming import is_placeholder_name
@@ -50,7 +51,7 @@ class FileConnector(Connector):
     SUPPORTED_EXTENSIONS = {".csv", ".json", ".jsonl", ".xml", ".xlsx", ".xls"}
     COMPRESSED_EXTENSIONS = {".gz", ".zip"}
 
-    def __init__(self, source_spec: dict[str, Any], config: "Config") -> None:
+    def __init__(self, source_spec: dict[str, Any], config: Config) -> None:
         super().__init__(source_spec, config)
         self._path: Path | None = None
         self._file_type: str | None = None

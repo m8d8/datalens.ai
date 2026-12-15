@@ -17,7 +17,7 @@ def _run(path, **kw):
 def test_placeholder_names():
     for n in ("", None, "  ", "col_6", "Column1", "column 12", "Unnamed: 3", "Field2"):
         assert is_placeholder_name(n)
-    for n in ("Channel Name", "column_name", "Availability", "Total Column"):
+    for n in ("Product Name", "column_name", "Availability", "Total Column"):
         assert not is_placeholder_name(n)
 
 
@@ -47,14 +47,14 @@ def test_excel_blank_and_generated_headers(tmp_path):
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Sheet1"
-    ws.append(["Channel", None, "Column1", "Genre", None])
-    ws.append(["CNN", None, None, "News", "extra"])
-    ws.append(["NBC", None, None, None, "more"])
+    ws.append(["Product", None, "Column1", "Category", None])
+    ws.append(["Notebook", None, None, "Stationery", "extra"])
+    ws.append(["Planner", None, None, None, "more"])
     wb.save(p)
     f = _fields(_run(p), "Sheet1")
     # Blank header col_2 and generated Column1 are empty and out of line: dropped.
     # The blank header col_5 holds data, so it stays.
-    assert f == {"Channel", "Genre", "col_5"}
+    assert f == {"Product", "Category", "col_5"}
 
 
 def test_excel_generic_convention_keeps_empty_column(tmp_path):

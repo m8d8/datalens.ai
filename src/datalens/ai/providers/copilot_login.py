@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 class CopilotLoginProvider(AIProvider):
     """GitHub Copilot via the standalone `copilot` CLI (preferred) or `gh copilot` (license / subscription)."""
 
-    def __init__(self, config: "Config") -> None:
+    def __init__(self, config: Config) -> None:
         super().__init__(config)
         copilot_cfg = config.secrets.get("copilot", {})
         self._copilot_path = copilot_cfg.get("cli_path") or find_executable("copilot")

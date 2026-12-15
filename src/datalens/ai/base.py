@@ -39,7 +39,7 @@ class AIProvider(ABC):
     - generate_insights(): Generate insights from schema analysis
     """
 
-    def __init__(self, config: "Config") -> None:
+    def __init__(self, config: Config) -> None:
         """
         Initialize the AI provider.
 

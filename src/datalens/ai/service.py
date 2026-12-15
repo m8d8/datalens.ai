@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from datalens.core import AnalysisResult
 
 
-def should_run_ai(config: "Config") -> bool:
+def should_run_ai(config: Config) -> bool:
     """
     True when AI is explicitly enabled or auto-detect is requested.
 
@@ -32,7 +32,7 @@ def should_run_ai(config: "Config") -> bool:
     return True  # explicit provider name
 
 
-def run_ai_insights(result: "AnalysisResult", config: "Config") -> tuple[dict[str, Any] | None, str | None]:
+def run_ai_insights(result: AnalysisResult, config: Config) -> tuple[dict[str, Any] | None, str | None]:
     """
     Run the configured AI provider and return (insights dict, markdown).
 
@@ -70,6 +70,6 @@ def run_ai_insights(result: "AnalysisResult", config: "Config") -> tuple[dict[st
     return ai_insights, md
 
 
-def is_ai_enabled_for_config(config: "Config") -> bool:
+def is_ai_enabled_for_config(config: Config) -> bool:
     """Check if AI would run for this configuration."""
     return should_run_ai(config) and is_ai_available(config)
