@@ -33,3 +33,4 @@ datalens scores "$OUT"/day2_day2 --min-score health=40 || true
 
 - [`github-actions.yml`](github-actions.yml)
 - [`cron.sh`](cron.sh)
+- [`Jenkinsfile`](Jenkinsfile): the same on an ephemeral agent (history kept in S3)

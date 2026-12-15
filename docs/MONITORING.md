@@ -102,9 +102,43 @@ Notes:
 
 - **A failed gate fails the job**, so the normal "workflow failed" email or notification also fires. `if: always()` still uploads the report.
 - **Give the job read-only access** to the source (a read replica, a view, or an export folder), and keep credentials in repository secrets and `--cc` connections, never in the command line.
-- **Other schedulers work the same way.** [`cron.sh`](../examples/scenarios/08-ci-gate/cron.sh) is the plain-cron version; Airflow, Jenkins, GitLab CI and Dagster only need the same command and a persistent history folder.
+- **Other schedulers work the same way.** [`cron.sh`](../examples/scenarios/08-ci-gate/cron.sh) is the plain-cron version, and [`Jenkinsfile`](../examples/scenarios/08-ci-gate/Jenkinsfile) the Jenkins one (see [ephemeral agents](#ephemeral-agents-jenkins-on-ec2-autoscaled-runners)); Airflow, Jenkins, GitLab CI and Dagster only need the same command and a persistent history folder.
 - **Treat the history folder as sensitive.** With data drift on it holds every row of each run, with detected-PII fields stored as keyed digests, and everything else as-is. A GitHub Actions cache is readable by anyone with read access to the repository, so for private or regulated data keep history on storage you control (a mounted volume, or an encrypted object store that you sync before and after the run) and pass it with `--history-dir`. Run `--no-data-diff` if you only want schema drift, in which case rows aren't stored. Details: [Usage → Data changes](USAGE.md#data-changes--same-rows-different-values).
 - **Keep it small.** `--history-retention-days 90` prunes old runs. `drift.data_diff.max_rows` bounds what is kept per object.
+
+### Ephemeral agents (Jenkins on EC2, autoscaled runners)
+
+If the agent disappears after the build, there is nowhere to keep `output/.history`, and without it nothing is learned:
+every run looks like the first. History must live **outside the agent**, restored before the run and saved after it.
+Datalens only needs the folder to exist at the path you give with `--history-dir`. Baking history into the machine
+image doesn't work, because the image is fixed and history changes daily.
+
+| Where | How | Notes |
+|---|---|---|
+| **S3** (or any object store) | `aws s3 sync` down before the run and up after it | Simplest. Use an instance profile limited to one prefix and an encrypted bucket. |
+| **Shared filesystem** (EFS, NFS) | Mount it on every agent and set `--history-dir` to it | No sync step. |
+| **Build artifacts** | Archive the folder, restore it from the last successful build | No cloud setup, but breaks when build retention deletes that build. |
+
+```bash
+mkdir -p history && aws s3 sync s3://my-bucket/orders-feed/ history/ --only-show-errors   # restore (fail the build on error)
+datalens analyze --cc nightly_export -o output --history-dir history \
+  --version-tag "$(date +%F)" --run-date "$(date +%F)" --compare-to rolling --sample-size 0 --fail-on fail
+status=$?
+aws s3 sync history/ s3://my-bucket/orders-feed/ --delete --only-show-errors              # save, even if the gate failed
+exit $status
+```
+
+- **Save even when the gate fails.** A breached run is kept out of the learned baseline automatically, so a bad day
+  doesn't become "normal", but it still belongs in the timeline.
+- **Never run two builds at once** against the same history (`disableConcurrentBuilds()` in Jenkins).
+- **Fail the build if the restore fails.** An empty folder looks like a first run, and the learned range is lost.
+- **Cold start.** The rolling baseline needs about 3 earlier runs; until then the fixed rules apply.
+- **Size.** Schema and metrics are small (about 100 KB per run for the cricket demo). The stored rows for data drift are
+  the bulk (about 1 MB per 100k rows). If you only need counts, coverage and schema drift, add `--no-data-diff`: no rows
+  are stored, and the history stays small enough to sync in seconds.
+- **Retention.** `--history-retention-days 90` prunes old runs on each run; the sync with `--delete` mirrors that.
+
+A complete pipeline: [`Jenkinsfile`](../examples/scenarios/08-ci-gate/Jenkinsfile).
 
 ## 3. Get told: alerts
 
